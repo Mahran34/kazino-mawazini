@@ -646,3 +646,19 @@ a{color:var(--accent)}
 .qz-nextbar .pill{width:100%;min-height:52px;font-size:16px;font-weight:800}
 .qz-nextwait{font-size:13px;color:#9d9a94;text-align:center;margin:0;line-height:1.6}
 .qseg-narrow{display:inline-block;margin:0 auto 6px;font-size:12.5px;color:#ffd98a;background:rgba(240,179,44,.12);border:1px solid rgba(240,179,44,.35);border-radius:999px;padding:3px 10px}
+
+/* سكيب الدور · كازينو الألعاب */
+.qz-skip{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:46px;padding:0 20px;border-radius:999px;
+  border:1px dashed rgba(255,255,255,.28);background:rgba(255,255,255,.04);
+  color:#d8d4cd;font-family:inherit;font-size:14.5px;font-weight:800;cursor:pointer;
+  transition:background .15s ease,transform .12s ease;
+}
+.qz-skip:hover{background:rgba(255,255,255,.1)}
+.qz-skip:active{transform:scale(.98)}
+.qz-skip[disabled]{opacity:.45;cursor:default}
+.qz-skipped{font-size:13.5px;font-weight:700;color:#ffc56e;text-align:center;margin:0;max-width:900px;line-height:1.6}
+.qz-last{font-size:12.5px;color:#8d8a84;text-align:center;margin:0;max-width:900px;line-height:1.7}
+.qz-skip.host{border-style:solid;border-color:rgba(255,193,86,.55);color:#ffd98a;background:rgba(255,193,86,.10)}
+.qz-skip.host:hover{background:rgba(255,193,86,.18)}

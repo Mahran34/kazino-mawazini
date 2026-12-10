@@ -2010,7 +2010,8 @@ window.Games.quiz = (function () {
     h.state.data = {
       turn: 0, total: 0, target: 10, judge: null,
       cat: '', shown: 0, words: 0, text: '', buzzBy: null, answerText: '',
-      result: null, answer: '', locked: [], log: [], deckLeft: secret.deck.length,
+      result: null, answer: '', locked: [], skipped: [], lastSkipped: null,
+      log: [], deckLeft: secret.deck.length,
       busDone: false, bus: null, busRes: null, off: null, offRes: null
     };
     nextCard(h);
@@ -2034,6 +2035,7 @@ window.Games.quiz = (function () {
     d.result = null;
     d.answer = '';
     d.locked = [];
+    d.skipped = [];
     d.deckLeft = secret.deck.length;
     h.state.round = d.turn;
     h.state.phase = 'read';
@@ -2078,6 +2080,7 @@ window.Games.quiz = (function () {
     var d = h.state.data;
     if (h.state.phase !== 'read') return;
     if ((d.locked || []).indexOf(pid) >= 0) return;
+    if ((d.skipped || []).indexOf(pid) >= 0) return;
     if (d.shown < 1) return;
     clearReveal(); clearIdle(); clearNext();
     h.state.phase = 'buzz';
@@ -2171,7 +2174,9 @@ window.Games.quiz = (function () {
     d.answer = cardAnswer(secret.card);
     d.buzzBy = null;
     d.answer = cardAnswer(secret.card);
-    log(h, 'محدش جاوب · الإجابة: ' + d.answer);
+    var others = playerList(h).filter(function (x) { return x.pid !== h.state.host; });
+    var allSkip = others.length > 0 && others.every(function (x) { return (d.skipped || []).indexOf(x.pid) >= 0; });
+    log(h, (allSkip ? 'الكل سكيب' : 'محدش جاوب') + ' · الإجابة: ' + d.answer);
     h.state.phase = 'revealed';
     Core.push();
     scheduleNext(h);
@@ -2206,11 +2211,42 @@ window.Games.quiz = (function () {
     Core.push();
   }
 
+  /* ---------- سكيب الدور ---------- */
+  /* اللاعب بيسيب دوره في السؤال ده · بيبان للكل إنه سكيب */
+  function skipCard(h, pid) {
+    var d = h.state.data;
+    if (h.state.phase !== 'read' && h.state.phase !== 'buzz') return;
+    if (pid === h.state.host) return;
+    if ((d.locked || []).indexOf(pid) >= 0) return;
+    if ((d.skipped || []).indexOf(pid) >= 0) return;
+    if (d.buzzBy === pid) return;
+    d.skipped = (d.skipped || []).concat([pid]);
+    log(h, nameOf(h, pid) + ' سكيب');
+    Core.push();
+    var others = playerList(h).filter(function (x) { return x.pid !== h.state.host; });
+    var all = others.length > 0 && others.every(function (x) { return (d.skipped || []).indexOf(x.pid) >= 0; });
+    if (all) closeCard(h);
+  }
+
+  /* صاحب الغرفة بيدوس «نكست» · السؤال يعدي للكل والإجابة تتحفظ في اللوج */
+  function skipByHost(h) {
+    var d = h.state.data;
+    if (h.state.phase !== 'read' && h.state.phase !== 'buzz' && h.state.phase !== 'judged') return;
+    clearReveal(); clearIdle(); clearNext();
+    Core.stopTicker();
+    var a = secret.card ? cardAnswer(secret.card) : '';
+    d.lastSkipped = { q: secret.card ? cardQuestion(secret.card) : (d.text || ''), a: a };
+    log(h, 'صاحب الغرفة عدّى السؤال · الإجابة: ' + (a || '—'));
+    nextCard(h);
+  }
+
   function onAction(h, msg, p) {
     var d = h.state.data || {};
     if (msg.t === 'start' && h.state.phase === 'lobby') { startGame(h); return; }
     if (msg.t === 'again' && h.state.phase === 'gameend') { startGame(h); return; }
     if (msg.t === 'next' && h.state.phase === 'revealed') { if (p.pid !== h.state.host) return; clearNext(); afterReveal(h); return; }
+    if (msg.t === 'next' && (h.state.phase === 'read' || h.state.phase === 'buzz' || h.state.phase === 'judged')) { if (p.pid !== h.state.host) return; skipByHost(h); return; }
+    if (msg.t === 'skip') { skipCard(h, p.pid); return; }
     if (msg.t === 'busnext' && h.state.phase === 'busend') { if (p.pid !== h.state.host) return; clearNext(); startOffside(h); return; }
     if (msg.t === 'offnext' && h.state.phase === 'offend') {
       if (p.pid !== h.state.host) return;
@@ -2235,6 +2271,14 @@ window.Games.quiz = (function () {
       bell.disabled = true;
       Core.act({ t: 'buzz' });
       setTimeout(function () { bell.disabled = false; }, 1200);
+    });
+    var hnb = $('#qz-hostnext');
+    if (hnb) hnb.addEventListener('click', function () { Core.act({ t: 'next' }); });
+    var skb = $('#qz-skip');
+    if (skb) skb.addEventListener('click', function () {
+      if (skb.disabled) return;
+      skb.disabled = true;
+      Core.act({ t: 'skip' });
     });
     var form = $('#qz-form');
     if (form) form.addEventListener('submit', function (e) {
@@ -2516,7 +2560,9 @@ window.Games.quiz = (function () {
     var me = Core.me.pid;
     var judge = null;
     var isJudge = false;
+    var amHost = !!(ctx && ctx.isHost) || (Core.me && Core.me.pid === state.host);
     var locked = (d.locked || []).indexOf(me) >= 0;
+    var skipped = (d.skipped || []).indexOf(me) >= 0;
 
     $('#qz-count').textContent = 'سؤال ' + (d.turn || 0);
     var dz = $('#qz-deuce');
@@ -2546,17 +2592,53 @@ window.Games.quiz = (function () {
 
     /* الجرس */
     var bell = $('#qz-bell');
-    var canBuzz = state.phase === 'read' && !isJudge && !locked && (d.shown || 0) > 0;
+    var canBuzz = state.phase === 'read' && !isJudge && !locked && !skipped && (d.shown || 0) > 0;
     bell.hidden = false;
     bell.disabled = !canBuzz;
     bell.classList.toggle('live', canBuzz);
-    $('#qz-bell-lbl').textContent = state.phase === 'buzz' ? 'في حد جاوب…' : locked ? 'خدت غلط في السؤال ده' : 'دوس لو عرفت';
+    $('#qz-bell-lbl').textContent = state.phase === 'buzz' ? 'في حد جاوب…'
+      : skipped ? 'سكبت السؤال ده'
+      : locked ? 'خدت غلط في السؤال ده'
+      : 'دوس لو عرفت';
+
+    /* زرار السكيب · كل لاعب بيسيب دوره في السؤال ده */
+    var sk = $('#qz-skip');
+    if (sk) {
+      var canSkip = !isJudge && me !== state.host && !locked && !skipped && d.buzzBy !== me
+        && (state.phase === 'read' || state.phase === 'buzz');
+      sk.hidden = !canSkip;
+      sk.disabled = !canSkip;
+    }
+
+    /* زرار «نكست» · صاحب الغرفة بس */
+    var hn = $('#qz-hostnext');
+    if (hn) {
+      var canHostNext = amHost && (state.phase === 'read' || state.phase === 'buzz' || state.phase === 'judged');
+      hn.hidden = !canHostNext;
+      hn.disabled = !canHostNext;
+    }
+
+    /* اللي سكيب في السؤال ده · باين للكل */
+    var skl = $('#qz-skipped');
+    if (skl) {
+      var skNames = (d.skipped || []).map(function (x) { return nameOfState(state, x); });
+      if (skNames.length) { skl.hidden = false; skl.textContent = 'سكيب: ' + skNames.join(' · '); }
+      else skl.hidden = true;
+    }
+
+    /* السؤال اللي صاحب الغرفة عدّاه */
+    var lq = $('#qz-last');
+    if (lq) {
+      var ls = d.lastSkipped;
+      if (ls && ls.q) { lq.hidden = false; lq.textContent = 'اللي فات (اتخطى): ' + ls.q + ' — الإجابة: ' + (ls.a || '—'); }
+      else lq.hidden = true;
+    }
 
     /* إجابة اللاعب اللي دق */
     var ans = $('#qz-form');
     var inp = $('#qz-in');
     var iAmBuzz = d.buzzBy === me && state.phase === 'buzz';
-    var canType = !isJudge && (state.phase === 'read' || state.phase === 'buzz' || state.phase === 'judged');
+    var canType = !isJudge && !skipped && (state.phase === 'read' || state.phase === 'buzz' || state.phase === 'judged');
     ans.hidden = !canType;
     ans.classList.toggle('live', iAmBuzz);
     inp.disabled = !iAmBuzz;
@@ -2573,7 +2655,8 @@ window.Games.quiz = (function () {
         try { i.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
       }, 80);
     } else {
-      inp.placeholder = locked ? 'خدت غلط في السؤال ده · استنى السؤال اللي بعده'
+      inp.placeholder = skipped ? 'سكبت السؤال ده · استنى السؤال اللي بعده'
+        : locked ? 'خدت غلط في السؤال ده · استنى السؤال اللي بعده'
         : (state.phase === 'buzz' ? 'حد تاني بيدق الجرس وبيجاوب…' : 'لو عرفت الإجابة دوس الجرس، وبعدها اكتب هنا');
       $('#qz-send').disabled = true;
       $('#qz-left').textContent = '';
@@ -2596,7 +2679,9 @@ window.Games.quiz = (function () {
     /* سطر الحالة */
     var st = $('#qz-status');
     var buzzName = d.buzzBy ? nameOfState(state, d.buzzBy) : '';
-    if (state.phase === 'read') st.textContent = locked ? 'مش هتقدر تدق تاني في السؤال ده · استنى حد تاني' : (d.cat === 'كلمات معكوسة' ? 'اقرا الكلمة المقلوبة ودوس الجرس' : 'اقرا السؤال ودوس الجرس أول ما تعرف');
+    if (state.phase === 'read') st.textContent = skipped ? 'سكبت السؤال ده · استنى السؤال اللي بعده'
+      : locked ? 'مش هتقدر تدق تاني في السؤال ده · استنى حد تاني'
+      : (d.cat === 'كلمات معكوسة' ? 'اقرا الكلمة المقلوبة ودوس الجرس' : 'اقرا السؤال ودوس الجرس أول ما تعرف');
     else if (state.phase === 'buzz') st.textContent = buzzName + ' دق الجرس وبيجاوب… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';
     else if (state.phase === 'judged') st.textContent = (buzzName || 'اللاعب') + ' جاوب: «' + (d.answerText || '—') + '» · الحكم بيحكم';
     else if (state.phase === 'revealed') st.textContent = d.result === 'right' ? 'إجابة صح! الإجابة: ' + d.answer : (d.result === 'wrong' ? 'غلط −١ · الإجابة: ' + d.answer : 'الإجابة: ' + d.answer);
@@ -2607,7 +2692,6 @@ window.Games.quiz = (function () {
       var revNow = state.phase === 'revealed';
       nb.hidden = !revNow;
       if (revNow) {
-        var amHost = !!(ctx && ctx.isHost) || (Core.me && Core.me.pid === state.host);
         var btnN = $('#qz-next'), waitN = $('#qz-nextwait');
         btnN.hidden = !amHost;
         waitN.hidden = amHost;
@@ -2674,6 +2758,8 @@ window.Games.quiz = (function () {
       '<li>لو الوقت خلص من غير إجابة = <b>−1</b> · ولو السؤال خلص ومحدش دق، بيتكشف وبعدها السؤال اللي بعده لوحده.</li>' +
       '<li>الإجابة بتتقبل لو هي نفس الكلمة أو جواها (مش لازم تكتب الجملة كاملة) · والأرقام بالمصري والعادي زي بعض.</li>' +
       '<li>في قسم <b>كلمات معكوسة</b> الكلمة مقلوبة، وإنت تكتب الكلمة الأصلية.</li>' +
+      '<li>مش عايز تجاوب؟ دوس <b>سكيب</b> في دورك · السؤال بيفضل مفتوح للباقي، وسكيبك باين للكل في اللوج.</li>' +
+      '<li>صاحب الغرفة عنده <b>«عدّي السؤال · نكست»</b> في أي وقت · السؤال يعدي للكل والإجابة بتتحفظ تحت السؤال.</li>' +
       '<li>بعد عدد الأسئلة اللي اتحدد، اللي عنده أعلى مجموع يكسب.</li>' +
       '</ol><p class="note">أحسن عدد ٣ لاعبين · الإجابات مش بتتبعت لباقي اللاعبين · الغرفة بتقفل لو صاحبها خرج</p>';
   }
