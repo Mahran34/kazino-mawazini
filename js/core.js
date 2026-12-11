@@ -21,7 +21,7 @@ window.Core = (function () {
 
   var S = { game: null, code: null, isHost: false, joined: false };
   var state = null;
-  var hello = null, ping = null, prune = null;
+  var hello = null, ping = null, prune = null, beat = null;
   var lost = false;
 
   var host = {
@@ -226,15 +226,39 @@ window.Core = (function () {
     if (ping) { clearInterval(ping); ping = null; }
   }
 
-  var lastStateAt = 0;
+  /* نبضة من صاحب الغرفة: بتطمّن اللاعبين إنه لسه موجود حتى لو مفيش تغيير في الحالة.
+     من غيرها اللاعبين ما كانوش بيفرقوا بين «صاحب الغرفة ساكت» و«صاحب الغرفة خرج». */
+  function startBeat() {
+    stopBeat();
+    beat = setInterval(function () {
+      if (!S.isHost || !S.joined || !host.state) return;
+      Net.send(Net.topicBase() + '/s', { t: 'beat', rev: host.rev });
+    }, 5000);
+  }
+  function stopBeat() {
+    if (beat) { clearInterval(beat); beat = null; }
+  }
+
+  /* صاحب الغرفة لو سكت (تاب في الخلفية، موبايل شاشته قفلت، نت بطيء):
+     بنستنى دقيقة قبل ما نطمّن اللاعب، وتلات دقايق قبل ما نقول إن الغرفة قفلت.
+     وأول ما ترجع أي رسالة من الغرفة، الشاشة ترجع لوحدها من غير غرفة جديدة. */
+  var lastStateAt = 0, AWAY_MS = 60000, CLOSE_MS = 180000, warnedAway = false;
   setInterval(function () {
     if (!S.joined || S.isHost || lost) return;
-    if (state && state.phase && state.phase !== 'lobby' && lastStateAt && Date.now() - lastStateAt > 14000) roomLost();
+    if (!state || !state.phase || state.phase === 'lobby' || !lastStateAt) return;
+    var gap = Date.now() - lastStateAt;
+    if (gap > CLOSE_MS) { roomLost(); return; }
+    if (gap > AWAY_MS && !warnedAway) {
+      warnedAway = true;
+      toast('مستنيين صاحب الغرفة… لو النت عنده فصل، استنى شوية والغرفة هترجع لوحدها', 5200);
+    }
   }, 3000);
 
   Net.on('state', function (m) {
     if (S.isHost) return;
     lastStateAt = Date.now();
+    warnedAway = false;
+    if (lost) lost = false;   /* الغرفة ردت تاني · نرجع للعبة لوحدنا */
     if (m.t === 'state') {
       /* حالة قديمة وصلت متأخرة ما ترجعش اللعبة لورا */
       if (state && m.s && typeof m.s.rev === 'number' && typeof state.rev === 'number' && m.s.rev < state.rev) return;
@@ -280,6 +304,7 @@ window.Core = (function () {
     host.players = [{ pid: me.pid, name: name, ready: false, score: 0, connected: true, lastSeen: Date.now() }];
     host.state = { phase: 'lobby', settings: game().defaultSettings(), round: 0, remain: 0, data: {} };
     startPrune();
+    startBeat();
     push();
     enterRoomUI();
   }
@@ -322,7 +347,7 @@ window.Core = (function () {
       if (S.isHost) Net.send(Net.topicBase() + '/s', { t: 'event', e: { t: 'closed' } });
       else Net.send(Net.topicBase() + '/a', { t: 'act', a: { t: 'bye', pid: me.pid } });
     }
-    stopTicker(); stopHello();
+    stopTicker(); stopHello(); stopBeat();
     if (prune) { clearInterval(prune); prune = null; }
     Net.close();
     S.game = null; S.code = null; S.isHost = false; S.joined = false;
