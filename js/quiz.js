@@ -1588,10 +1588,30 @@ window.Games.quiz = (function () {
     var first = String(c.a || '').split('|')[0];
     return c.alt ? (first + ' · ' + c.alt) : first;
   }
+  /* الحكم دالة في (البطاقة، النص) · ونفس النص بيدّي نفس الحكم دايمًا */
   function matchAnswer(card, given) {
+    if (!card) return false;
     var list = answersOf(card);
-    for (var i = 0; i < list.length; i++) { if (isRight(given, list[i])) return true; }
-    return false;
+    var g = squash(given);
+    if (!g) return false;
+    var i, exact = false;
+    for (i = 0; i < list.length; i++) {
+      if (squash(list[i]) === g) { exact = true; break; }
+    }
+    if (exact) return true;
+    var ok = false;
+    for (i = 0; i < list.length; i++) { if (isRight(given, list[i])) { ok = true; break; } }
+    if (!ok) return false;
+    /* متسامحش زيادة: لو النص بيطابق إجابة سؤال تاني في نفس النوع يبقى غلط */
+    for (i = 0; i < CARDS.length; i++) {
+      var c = CARDS[i];
+      if (c === card || c.cat !== card.cat) continue;
+      var alts = answersOf(c);
+      for (var k = 0; k < alts.length; k++) {
+        if (squash(alts[k]) === g) return false;
+      }
+    }
+    return true;
   }
   function tokens(c) {
     var q = cardQuestion(c);
@@ -1629,16 +1649,38 @@ window.Games.quiz = (function () {
     t = t.replace(/^ال/, '');
     return t;
   }
-  /* المسافات الزيادة أو الناقصة مالهاش لازمة: «جمال عبدالناصر» = «جمال عبد الناصر» */
-  function squash(x) { return norm(x).replace(/ /g, ''); }
+  /* تطبيع أوسع: حروف بتتكتب بشكلين + شيل المسافات */
+  function soft(x) {
+    return norm(x)
+      .replace(/ذ/g, 'د').replace(/ث/g, 'ت').replace(/ظ/g, 'ز');
+  }
+  function squash(x) { return soft(x).replace(/ /g, ''); }
+  function lev(a, b) {
+    var m = a.length, n = b.length, i, j, prev = [], cur = [];
+    if (!m) return n;
+    if (!n) return m;
+    for (j = 0; j <= n; j++) prev[j] = j;
+    for (i = 1; i <= m; i++) {
+      cur[0] = i;
+      for (j = 1; j <= n; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+      }
+      prev = cur.slice();
+    }
+    return prev[n];
+  }
+  /* مطابقة متسامحة: همزات/تاء مربوطة/ى/ذ-د/ث-ت/ظ-ز، مسافات، تشكيل، ترقيم،
+     وإجابة جوه الكلمة أو العكس، وغعلطة حرف واحدة لو الكلمة ٤ حروف أو أكتر */
   function isRight(given, key) {
-    var a = norm(given), b = norm(key);
+    var a = soft(given), b = soft(key);
     if (!a || !b) return false;
     if (a === b) return true;
-    var sa = squash(given), sb = squash(key);
-    if (sa && sb && sa === sb) return true;
-    if (/^[0-9]+$/.test(a) && /^[0-9]+$/.test(b)) return a === b;
+    var sa = a.replace(/ /g, ''), sb = b.replace(/ /g, '');
+    if (!sa || !sb) return false;
+    if (sa === sb) return true;
+    if (/^[0-9]+$/.test(sa) && /^[0-9]+$/.test(sb)) return sa === sb;
     if (sa.length >= 3 && sb.length >= 3 && (sa.indexOf(sb) >= 0 || sb.indexOf(sa) >= 0)) return true;
+    if (sa.length >= 4 && sb.length >= 4 && lev(sa, sb) <= 1) return true;
     return false;
   }
   var bound = false, myBuzzN = -1, answerSent = false;
@@ -1996,6 +2038,7 @@ window.Games.quiz = (function () {
     if (h.state.phase !== 'read') return;
     if (d.shown < 1) return;
     /* اللي سكيب يقدر يرجع يدق · وسكيبُه يتلغي */
+    d.buzzTurn = d.turn;
     var cameBack = false;
     if ((d.skipped || []).indexOf(pid) >= 0) {
       d.skipped = d.skipped.filter(function (x) { return x !== pid; });
@@ -2017,6 +2060,7 @@ window.Games.quiz = (function () {
   function sendAnswer(h, pid, text) {
     var d = h.state.data;
     if (h.state.phase !== 'buzz' || d.buzzBy !== pid) return;
+    if (d.buzzTurn && d.buzzTurn !== d.turn) return;   /* السؤال اتغير · متحكمش على بطاقة تانية */
     Core.stopTicker();
     d.answerText = String(text || '').slice(0, 60).trim() || '—';
     var p = h.players.filter(function (x) { return x.pid === pid; })[0];
