@@ -14,7 +14,7 @@ window.Games.bus = (function () {
   var LETTERS = ['ب', 'ت', 'ج', 'ح', 'خ', 'د', 'ر', 'ز', 'س', 'ش', 'ص', 'ط', 'ع', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و', 'ي'];
 
   /* answers = اللي اتبعت بـ«خلصت» · draft = اللي اللاعب لسه بيكتبه (بيتحدّث أول بأول) */
-  var secret = { answers: {}, draft: {}, submitted: {}, at: {}, used: [] };
+  var secret = { answers: {}, draft: {}, submitted: {}, at: {}, over: {}, adj: {}, stopper: null, used: [] };
   var myRid = 0, myDone = false, bound = false, formBound = false;
   var draftTimer = null, lastDraft = '', closingTimer = null;
 
@@ -44,7 +44,7 @@ window.Games.bus = (function () {
   /* ---------- قاموس الكلمات العربي ----------
      ملف لكل حرف في assets/words/<الحرف>.txt (كلمات من قوايم مفتوحة: ترددات الترجمة
      + كلمات ويكيپيديا + بنك أسئلة اللعبة). بيتحمّل وقت الجولة، ولو مش موجود بنرجع لفحص الشكل بس. */
-  var dict = { letter: null, text: '', ready: false, failed: false, loading: false, cbs: [] };
+  var dict = { letter: null, text: '', tags: '', ready: false, failed: false, loading: false, cbs: [] };
 
   function dictUrl(l) { return 'assets/words/' + encodeURIComponent(l) + '.txt'; }
 
@@ -60,8 +60,13 @@ window.Games.bus = (function () {
     dict.cbs = cb ? [cb] : [];
     var finish = function (txt) {
       dict.loading = false;
-      if (txt) { dict.text = '\n' + txt.replace(/\r/g, '') + '\n'; dict.ready = true; }
-      else { dict.failed = true; }
+      if (txt) {
+        var t = String(txt).replace(/\r/g, '');
+        var cut = t.indexOf('===TAGS===');
+        dict.text = '\n' + (cut >= 0 ? t.slice(0, cut) : t).replace(/\n+$/, '') + '\n';
+        dict.tags = '\n' + (cut >= 0 ? t.slice(cut + 10) : '').replace(/\n+$/, '') + '\n';
+        dict.ready = true;
+      } else { dict.failed = true; }
       var cbs = dict.cbs;
       dict.cbs = [];
       cbs.forEach(function (f) { try { f(); } catch (e) {} });
@@ -79,28 +84,53 @@ window.Games.bus = (function () {
   function inDict(word) {
     if (!dict.ready) return null;
     var t = dict.text;
-    if (!word || word.length < 3) return false;
+    if (!word || word.length < 2) return false;
     if (t.indexOf('\n' + word + '\n') >= 0) return true;
     var parts = word.split(' ');
     if (parts.length > 1) {
       for (var i = 0; i < parts.length; i++) {
-        if (parts[i].length >= 3 && t.indexOf('\n' + parts[i] + '\n') >= 0) return true;
+        if (parts[i].length >= 2 && t.indexOf('\n' + parts[i] + '\n') >= 0) return true;
       }
     }
     return false;
   }
 
+  /* نوع الكلمة: A حيوان · P نبات · L بلد · F أكل · X كلمة ربط · '' مش متصنفة · null مش عارفين */
+  function tagOf(word) {
+    if (!dict.ready) return null;
+    var t = dict.tags || '';
+    if (!word) return '';
+    var hit = t.indexOf('\n' + word + ':');
+    if (hit >= 0) {
+      var row = t.slice(hit + 1).split('\n')[0];
+      return row.slice(row.indexOf(':') + 1);
+    }
+    var parts = word.split(' ');
+    if (parts.length > 1) {
+      for (var i = 0; i < parts.length; i++) {
+        var h2 = t.indexOf('\n' + parts[i] + ':');
+        if (h2 >= 0) { var r2 = t.slice(h2 + 1).split('\n')[0]; return r2.slice(r2.indexOf(':') + 1); }
+      }
+    }
+    return '';
+  }
+
   var AR_ONLY = /^[\u0621-\u064A ]+$/;
+  /* كل خانة وبتقبل أنواعها */
+  var CAT_TAGS = { name: 'APLFO', animal: 'A', plant: 'P', place: 'L', object: 'OF' };
+  var TAG_NAME = { A: 'دي حيوان', P: 'دي نبات', L: 'دي بلد', F: 'دي أكل', O: 'دي جماد' };
   var WHY = {
     empty: '',
     letters: 'اكتب حروف عربي بس',
     letter: 'لازم تبدأ بحرف الجولة',
-    short: '٣ حروف على الأقل',
+    short: 'حرفين على الأقل',
     junk: 'دي مش كلمة',
+    word: 'دي كلمة ربط مش إجابة',
+    host: 'الهوست حسبها غلط',
     unknown: 'الكلمة مش معروفة'
   };
 
-  /* حكم على إجابة واحدة: الشكل الأول، وبعدين القاموس */
+  /* حكم على إجابة واحدة: الشكل، وبعدين نوعها، وبعدين القاموس */
   function judge(value, cat, letter) {
     var raw = String(value || '').trim();
     var v = norm(raw);
@@ -109,7 +139,7 @@ window.Games.bus = (function () {
     var key = bare(v);
     var letters = v.replace(/ /g, '');
     if (!key || key.charAt(0) !== norm(letter).charAt(0)) return { ok: false, why: 'letter' };
-    if (letters.length < 3) return { ok: false, why: 'short' };
+    if (letters.length < 2) return { ok: false, why: 'short' };
     if (letters.length > 20) return { ok: false, why: 'junk' };
     var counts = {}, maxc = 0, distinct = 0, i, ch;
     for (i = 0; i < letters.length; i++) {
@@ -122,11 +152,21 @@ window.Games.bus = (function () {
     if (distinct <= 2 && /(.)\1/.test(letters)) return { ok: false, why: 'junk' };
     var known = inDict(key);
     if (known === null) known = inDict(letters);
+    var tg = tagOf(key);
+    if (tg === null) tg = '';
+    if (tg.indexOf('X') >= 0) return { ok: false, why: 'word' };
+    if (tg) {
+      var allowed = CAT_TAGS[cat] || '';
+      var fit = false;
+      for (i = 0; i < tg.length; i++) { if (allowed.indexOf(tg.charAt(i)) >= 0) fit = true; }
+      if (!fit) return { ok: false, why: 'cat', other: tg.charAt(0) };
+    }
     if (known === true) return { ok: true };
     if (/^(.{2,3})\1+$/.test(letters)) return { ok: false, why: 'junk' };
-    if (cat === 'name') return { ok: true, unlisted: true };
+    if (cat === 'name') return { ok: true, unlisted: true, soft: true };
     if (known === null) return { ok: true, unchecked: true };
-    return { ok: false, why: 'unknown' };
+    /* مش في القاموس: بنقبلها ومبنعلّمش عليها «مش متأكد» عشان الهوست يراجعها في شاشة المراجعة */
+    return { ok: true, soft: true };
   }
 
   /* ---------- إعدادات ---------- */
@@ -176,6 +216,9 @@ window.Games.bus = (function () {
     secret.draft = {};
     secret.submitted = {};
     secret.at = {};
+    secret.over = {};
+    secret.adj = {};
+    secret.stopper = null;
   }
 
   function nextRound(h) {
@@ -216,6 +259,64 @@ window.Games.bus = (function () {
     closingTimer = setTimeout(function () { closingTimer = null; computeRound(h, reason); }, 900);
   }
 
+  /* بناء نتيجة الجولة: حكم آلي + تعديلات الهوست */
+  function buildResult(h) {
+    var d = h.state.data;
+    var players = h.players.slice();
+    function ansOf(pid) { return secret.answers[pid] || secret.draft[pid] || {}; }
+    function verdict(pid, cat, v) {
+      var k = pid + '|' + cat;
+      if (secret.over[k] === true) return { ok: true, why: '', forced: true };
+      if (secret.over[k] === false) return { ok: false, why: 'host', forced: true };
+      return judge(v, cat, d.letter);
+    }
+    var res = {};
+    CATS.forEach(function (c) {
+      var groups = {};
+      players.forEach(function (p) {
+        var v = String((ansOf(p.pid) || {})[c.k] || '').trim();
+        var j = verdict(p.pid, c.k, v);
+        if (!j.ok) return;
+        var n = bare(v);
+        groups[n] = groups[n] || [];
+        groups[n].push(p.pid);
+      });
+      players.forEach(function (p) {
+        var v = String((ansOf(p.pid) || {})[c.k] || '').trim();
+        var j = verdict(p.pid, c.k, v);
+        var shared = j.ok ? (groups[bare(v)] || []).length : 0;
+        var pts = !j.ok ? 0 : (shared > 1 ? 5 : 10);
+        res[p.pid] = res[p.pid] || { cats: {}, cells: 0, adj: 0, total: 0, auto: !secret.submitted[p.pid] };
+        res[p.pid].cats[c.k] = { v: v, pts: pts, ok: j.ok, why: j.ok ? '' : (j.why || ''), other: j.other || '', soft: !!j.soft, forced: !!j.forced };
+        res[p.pid].cells += pts;
+      });
+    });
+    var fastest = secret.stopper || null;
+    if (!fastest) {
+      var best = Infinity;
+      players.forEach(function (p) {
+        if (secret.submitted[p.pid] && secret.at[p.pid] < best) { best = secret.at[p.pid]; fastest = p.pid; }
+      });
+    }
+    if (fastest && res[fastest] && res[fastest].cells > 0) { res[fastest].cells += 5; res[fastest].bonus = 5; res[fastest].auto = false; }
+    players.forEach(function (p) {
+      if (!res[p.pid]) return;
+      res[p.pid].adj = secret.adj[p.pid] || 0;
+      res[p.pid].total = res[p.pid].cells + res[p.pid].adj;
+    });
+    return { res: res, fastest: fastest };
+  }
+
+  /* بيعيد حساب سكور الجولة الحالية بس، من غير ما يلمس الجولات اللي فاتت */
+  function applyScores(h, res, prev) {
+    h.players.forEach(function (p) {
+      var before = prev && prev[p.pid] ? (prev[p.pid].total || 0) : 0;
+      var after = res[p.pid] ? (res[p.pid].total || 0) : 0;
+      p.score = (p.score || 0) - before + after;
+      if (p.score < 0) p.score = 0;
+    });
+  }
+
   /* الحساب بيدخل فيه أي حد كتب حاجة، سواء داس «خلصت» أو لأ */
   function computeRound(h, reason, tries) {
     var d = h.state.data;
@@ -226,39 +327,10 @@ window.Games.bus = (function () {
       return;
     }
     clearClosing();
-    var players = h.players.slice();
-    function ansOf(pid) { return secret.answers[pid] || secret.draft[pid] || {}; }
-    var res = {};
-    CATS.forEach(function (c) {
-      var groups = {};
-      players.forEach(function (p) {
-        var v = String((ansOf(p.pid) || {})[c.k] || '').trim();
-        var j = judge(v, c.k, d.letter);
-        if (!j.ok) return;
-        var n = bare(v);
-        groups[n] = groups[n] || [];
-        groups[n].push(p.pid);
-      });
-      players.forEach(function (p) {
-        var v = String((ansOf(p.pid) || {})[c.k] || '').trim();
-        var j = judge(v, c.k, d.letter);
-        var shared = j.ok ? (groups[bare(v)] || []).length : 0;
-        var pts = !j.ok ? 0 : (shared > 1 ? 5 : 10);
-        res[p.pid] = res[p.pid] || { cats: {}, total: 0, auto: !secret.submitted[p.pid] };
-        res[p.pid].cats[c.k] = { v: v, pts: pts, ok: j.ok, why: j.ok ? '' : j.why };
-        res[p.pid].total += pts;
-      });
-    });
-    var fastest = null, best = Infinity;
-    players.forEach(function (p) {
-      if (secret.submitted[p.pid] && secret.at[p.pid] < best) { best = secret.at[p.pid]; fastest = p.pid; }
-    });
-    if (fastest && res[fastest] && res[fastest].total > 0) { res[fastest].total += 5; res[fastest].bonus = 5; res[fastest].auto = false; }
-    players.forEach(function (p) {
-      if (res[p.pid]) p.score = (p.score || 0) + res[p.pid].total;
-    });
-    d.done = players.filter(function (p) { return secret.submitted[p.pid]; }).length;
-    d.result = { letter: d.letter, res: res, fastest: fastest, reason: reason };
+    var out = buildResult(h);
+    applyScores(h, out.res, null);
+    d.done = h.players.filter(function (p) { return secret.submitted[p.pid]; }).length;
+    d.result = { letter: d.letter, res: out.res, fastest: out.fastest, reason: reason, stopper: secret.stopper || null };
     h.state.phase = 'reveal';
     h.state.remain = 0;
     Core.push();
@@ -277,6 +349,37 @@ window.Games.bus = (function () {
     if (msg.t === 'start' && h.state.phase === 'lobby') { startGame(h); return; }
     if (msg.t === 'next' && h.state.phase === 'reveal') { nextRound(h); return; }
     if (msg.t === 'again' && h.state.phase === 'gameend') { startGame(h); return; }
+    /* تعديل الهوست على حكم خانة بعد قفل الجولة */
+    if (msg.t === 'judge') {
+      if (msg.pid !== Core.me.pid || h.state.phase !== 'reveal') return;
+      var dd = h.state.data;
+      if (!dd.result || !dd.result.res[msg.who] || !dd.result.res[msg.who].cats[msg.cat]) return;
+      if (!String(dd.result.res[msg.who].cats[msg.cat].v || '').trim()) return;
+      secret.over[msg.who + '|' + msg.cat] = !!msg.ok;
+      var prev = dd.result.res;
+      var out = buildResult(h);
+      applyScores(h, out.res, prev);
+      dd.result = { letter: dd.letter, res: out.res, fastest: out.fastest, reason: dd.result.reason, stopper: dd.result.stopper };
+      Core.push();
+      return;
+    }
+    /* تعديل الهوست اليدوي على نقاط أي لاعب (+/−) — منفصل عن حكم الخانات */
+    if (msg.t === 'adjust') {
+      if (msg.pid !== Core.me.pid || h.state.phase !== 'reveal') return;
+      var da = h.state.data;
+      if (!da.result || !da.result.res[msg.who]) return;
+      var cur = secret.adj[msg.who] || 0;
+      var next = typeof msg.set === 'number' ? msg.set : cur + (parseInt(msg.delta, 10) || 0);
+      if (next > 100) next = 100;
+      if (next < -100) next = -100;
+      if (next) secret.adj[msg.who] = next; else delete secret.adj[msg.who];
+      var prevA = da.result.res;
+      var outA = buildResult(h);
+      applyScores(h, outA.res, prevA);
+      da.result = { letter: da.letter, res: outA.res, fastest: outA.fastest, reason: da.result.reason, stopper: da.result.stopper };
+      Core.push();
+      return;
+    }
     if (msg.t === 'draft') {
       if (h.state.phase !== 'fill' && h.state.phase !== 'closing') return;
       if (secret.submitted[p.pid]) return;
@@ -289,13 +392,13 @@ window.Games.bus = (function () {
     secret.answers[p.pid] = cleanAnswers(msg.a);
     secret.submitted[p.pid] = true;
     secret.at[p.pid] = Date.now();
+    if (!secret.stopper) secret.stopper = p.pid;
     var conn = h.players.filter(function (x) { return x.connected !== false; });
     d.count = conn.length;
     d.done = conn.filter(function (x) { return secret.submitted[x.pid]; }).length;
     if (h.state.phase === 'closing') return;
-    var allDone = conn.length > 0 && conn.every(function (x) { return secret.submitted[x.pid]; });
-    if (allDone) { endRound(h, 'all'); return; }
-    Core.push();
+    /* أول واحد يدوس «خلصت» بيقفل الجولة للكل فورًا */
+    endRound(h, 'stop');
   }
 
   /* عدّاد «مستنيين الباقي» بيتظبط قبل أي push */
@@ -411,10 +514,8 @@ window.Games.bus = (function () {
     if (btn) { btn.disabled = myDone; btn.textContent = myDone ? 'تم' : 'خلصت'; }
     var wait = $('#bus-wait');
     if (wait && myDone) {
-      var st = Core.getState();
-      var d = st && st.data ? st.data : {};
       wait.hidden = false;
-      wait.textContent = 'استلمنا إجاباتك · مستنيين الباقي (' + (d.done || 0) + ' من ' + (d.count || 0) + ')';
+      wait.textContent = 'استلمنا إجاباتك · الجولة بتتقفل';
     }
   }
 
@@ -453,11 +554,10 @@ window.Games.bus = (function () {
     btn.disabled = myDone || closing;
     btn.textContent = closing ? 'بنجمع الإجابات…' : (myDone ? 'تم' : 'خلصت');
     var wait = $('#bus-wait');
-    var doneN = Math.min(d.done || 0, d.count || 0);
     wait.hidden = !(myDone || closing);
     wait.textContent = closing
-      ? 'خلص الوقت · بنجمع الإجابات اللي كل واحد كتبها'
-      : (myDone ? 'استلمنا إجاباتك · مستنيين الباقي (' + doneN + ' من ' + (d.count || 0) + ')' : '');
+      ? 'الجولة اتقفلت · بنجمع الإجابات اللي كل واحد كتبها'
+      : (myDone ? 'استلمنا إجاباتك · الجولة بتتقفل' : '');
     if (!myDone && !closing) {
       var first = form.querySelector('input');
       if (first && document.activeElement !== first && !form.dataset.focused) { form.dataset.focused = '1'; try { first.focus(); } catch (e) {} }
@@ -471,8 +571,12 @@ window.Games.bus = (function () {
     $('#bus-end-title').textContent = 'حرف ' + (r.letter || '—');
     var fastName = '';
     (state.players || []).forEach(function (p) { if (p.pid === r.fastest) fastName = p.name; });
-    var sub = 'جولة ' + (d.turn || 1) + ' من ' + (d.total || 1) + ' · ' + (r.reason === 'time' ? 'خلص الوقت' : 'الكل خلّص');
-    if (fastName) sub += ' · أسرع واحد: ' + fastName + ' +٥';
+    var sub = 'جولة ' + (d.turn || 1) + ' من ' + (d.total || 1) + ' · ';
+    if (r.reason === 'time') sub += 'خلص الوقت';
+    else if (r.reason === 'stop') sub += 'قفلها ' + (fastName || 'حد') + ' +٥';
+    else sub += 'الكل خلّص';
+    if (r.reason !== 'stop' && fastName) sub += ' · أسرع واحد: ' + fastName + ' +٥';
+    if (isHost) sub += ' · دوس على «صح/غلط» تحت أي خانة تصححها';
     $('#bus-end-sub').textContent = sub;
 
     var box = $('#bus-reveal');
@@ -504,6 +608,35 @@ window.Games.bus = (function () {
       tot.textContent = '+' + (rr.total || 0);
       head.appendChild(tot);
       card.appendChild(head);
+      if (isHost) {
+        var adjRow = document.createElement('div');
+        adjRow.className = 'bus-adj';
+        var lbl = document.createElement('span');
+        lbl.className = 'bus-adj-l';
+        lbl.textContent = 'تعديل يدوي';
+        adjRow.appendChild(lbl);
+        [-5, -1, 0, 1, 5].forEach(function (d) {
+          var ab = document.createElement('button');
+          ab.type = 'button';
+          if (d === 0) {
+            ab.className = 'bus-adjn' + ((rr.adj || 0) ? ' on' : '');
+            ab.textContent = (rr.adj || 0) > 0 ? '+' + rr.adj : String(rr.adj || 0);
+            ab.title = 'دوس تصفّر';
+            ab.addEventListener('click', function () { Core.act({ t: 'adjust', who: p.pid, set: 0 }); });
+          } else {
+            ab.className = 'bus-adjb';
+            ab.textContent = d > 0 ? '+' + d : String(d);
+            ab.addEventListener('click', function () { Core.act({ t: 'adjust', who: p.pid, delta: d }); });
+          }
+          adjRow.appendChild(ab);
+        });
+        card.appendChild(adjRow);
+      } else if (rr.adj) {
+        var ab2 = document.createElement('div');
+        ab2.className = 'bus-adj-note';
+        ab2.textContent = 'تعديل من صاحب الغرفة: ' + (rr.adj > 0 ? '+' + rr.adj : rr.adj);
+        card.appendChild(ab2);
+      }
       var ul = document.createElement('ul');
       CATS.forEach(function (c) {
         var cell = rr.cats[c.k] || { v: '', pts: 0, ok: false };
@@ -515,9 +648,24 @@ window.Games.bus = (function () {
         if (cell.ok) {
           var pts = document.createElement('span'); pts.className = 'p'; pts.textContent = cell.pts ? '+' + cell.pts : '';
           li.appendChild(pts);
-        } else if (cell.v && cell.why && WHY[cell.why]) {
-          var why = document.createElement('span'); why.className = 'why'; why.textContent = WHY[cell.why];
+        } else if (cell.v && cell.why && (WHY[cell.why] || cell.why === 'cat')) {
+          var why = document.createElement('span'); why.className = 'why';
+          why.textContent = cell.why === 'cat' ? (TAG_NAME[cell.other] || 'مش من النوع ده') : WHY[cell.why];
           li.appendChild(why);
+        }
+        if (cell.ok && cell.soft) {
+          var sf = document.createElement('span'); sf.className = 'bus-soft'; sf.textContent = 'مش متأكد';
+          li.appendChild(sf);
+        }
+        if (isHost && cell.v) {
+          var jb = document.createElement('button');
+          jb.type = 'button';
+          jb.className = 'bus-judge ' + (cell.ok ? 'yes' : 'no');
+          jb.textContent = cell.ok ? 'صح ✓' : 'غلط ✗';
+          (function (who, cat, curOk) {
+            jb.addEventListener('click', function () { Core.act({ t: 'judge', who: who, cat: cat, ok: !curOk }); });
+          })(p.pid, c.k, cell.ok);
+          li.appendChild(jb);
         }
         ul.appendChild(li);
       });
@@ -562,10 +710,11 @@ window.Games.bus = (function () {
   function rulesHTML() {
     return '<ol>' +
       '<li>كل جولة بيطلع <b>حرف</b>، وكل واحد يكتب: اسم، حيوان، نبات، جماد، بلاد كلهم بنفس الحرف.</li>' +
-      '<li>اللي يخلص الأول يدوس <b>«خلصت»</b> وياخد ٥ نقط زيادة.</li>' +
-      '<li>اللي بتكتبه بيتحفظ أول بأول، فلو الوقت خلص أو حد تاني خلّص، إجاباتك بتتحسب زي ما كتبتها.</li>' +
-      '<li>الإجابة لازم تبدأ بحرف الجولة وتبقى كلمة حقيقية ٣ حروف على الأقل (مفيش «خ» ولا «خقق»).</li>' +
-      '<li>بعد ما الوقت يخلص، الإجابات بتتفتح للكل: إجابة محدش كتبها = <b>١٠ نقط</b>، إجابة كتبها حد معاك = <b>٥ نقط</b>.</li>' +
+      '<li>أول واحد يدوس <b>«خلصت»</b> بيقفل الجولة للكل فورًا، وبياخد ٥ نقط زيادة.</li>' +
+      '<li>اللي بتكتبه بيتحفظ أول بأول، فأول ما الجولة تقفل إجابات كل واحد بتتحسب زي ما هي مكتوبة، حتى لو مكتبش كله.</li>' +
+      '<li>الإجابة لازم تبدأ بحرف الجولة وتكون كلمة حقيقية (حرفين على الأقل)، ومفيش «خقق» ولا كلام مفيش منه معنى.</li>' +
+      '<li>بعد ما الجولة تقفل، صاحب الغرفة بيراجع كل إجابة ويقدر يصلّح أي حكم بـ«صح/غلط»، والسكور بيتحدّث للكل على طول.</li>' +
+      '<li>إجابة محدش كتبها = <b>١٠ نقط</b>، إجابة كتبها حد معاك = <b>٥ نقط</b>.</li>' +
       '<li>بعد الجولات اللي اتحددت، اللي عنده أعلى مجموع يكسب.</li>' +
       '</ol><p class="note">الإجابات مش بتتبعت لباقي اللاعبين غير في الآخر · الغرفة بتقفل لو صاحبها خرج</p>';
   }
