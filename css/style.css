@@ -695,3 +695,7 @@ a{color:var(--accent)}
   #s-quiz .qz-side .qz-log li{padding:7px 11px;border-radius:12px}
   #s-quiz .qz-side .qz-side-t{font-size:12.5px}
 }
+.qz-log::-webkit-scrollbar{width:8px;height:8px}
+.qz-log::-webkit-scrollbar-track{background:transparent}
+.qz-log::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:99px}
+.qz-log::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3)}
