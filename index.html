@@ -409,49 +409,57 @@
 
   <!-- ===== كازينو الألعاب ===== -->
   <section class="screen wide" id="s-quiz">
-    <div class="qz-head">
-      <span class="pill-mini dim" id="qz-count">سؤال ١ من ١٠</span>
-      <span class="pill-mini qz-cat" id="qz-cat">—</span>
-      <span class="pill-mini qz-deuce" id="qz-deuce" hidden>ديوس ٩/٩</span>
-      <span class="pill-mini dim" id="qz-judge">الحكم: —</span>
-      <button class="qz-mute" id="qz-mute" type="button" aria-pressed="false" title="اقفل الصوت"><span id="qz-mute-ico">🔊</span><span class="qz-mute-lbl" id="qz-mute-lbl">الصوت شغال</span></button>
-    </div>
-    <div class="qz-board">
-      <div class="qz-card">
-        <div class="qz-q" id="qz-q">—</div>
-        <div class="qz-meta" id="qz-meta"></div>
+    <div class="qz-main">
+      <div class="qz-head">
+        <span class="pill-mini dim" id="qz-count">سؤال ١ من ١٠</span>
+        <span class="pill-mini qz-cat" id="qz-cat">—</span>
+        <span class="pill-mini qz-deuce" id="qz-deuce" hidden>ديوس ٩/٩</span>
+        <span class="pill-mini dim" id="qz-judge">الحكم: —</span>
+        <button class="qz-mute" id="qz-mute" type="button" aria-pressed="false" title="اقفل الصوت"><span id="qz-mute-ico">🔊</span><span class="qz-mute-lbl" id="qz-mute-lbl">الصوت شغال</span></button>
       </div>
-      <button class="qz-bell" id="qz-bell"><svg class="qz-bell-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2a6 6 0 0 0-6 6v4.1l-1.7 3.3a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 12.3V8.2a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.4 20.2a2.6 2.6 0 0 0 5.2 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="qz-bell-lbl" id="qz-bell-lbl">دوس لو عرفت</span></button>
-      <button class="qz-skip" id="qz-skip" type="button" hidden>⏭ سكيب السؤال ده</button>
-      <button class="qz-skip host" id="qz-hostnext" type="button" hidden>⏭ عدّي السؤال · نكست</button>
-    </div>
-    <form class="qz-answer" id="qz-form" hidden>
-      <label class="qz-answer-lbl" for="qz-in">إجابتك</label>
-      <div class="qz-answer-row">
-        <input class="input" id="qz-in" type="text" dir="auto" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="اكتب إجابتك هنا">
-        <span class="qz-left" id="qz-left"></span>
-        <button class="pill primary" id="qz-send" type="submit">ابعت</button>
+      <div class="qz-board">
+        <div class="qz-card">
+          <div class="qz-q" id="qz-q">—</div>
+          <div class="qz-meta" id="qz-meta"></div>
+        </div>
+        <button class="qz-bell" id="qz-bell"><svg class="qz-bell-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2a6 6 0 0 0-6 6v4.1l-1.7 3.3a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 12.3V8.2a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.4 20.2a2.6 2.6 0 0 0 5.2 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="qz-bell-lbl" id="qz-bell-lbl">دوس لو عرفت</span></button>
+        <button class="qz-skip" id="qz-skip" type="button" hidden>⏭ سكيب السؤال ده</button>
+        <button class="qz-skip host" id="qz-hostnext" type="button" hidden>⏭ عدّي السؤال · نكست</button>
       </div>
-    </form>
-    <p class="qz-status" id="qz-status">—</p>
-    <p class="qz-skipped" id="qz-skipped" hidden></p>
-    <p class="qz-last" id="qz-last" hidden></p>
-    <div class="qz-nextbar" id="qz-nextbar" hidden>
-      <button class="pill primary wide" id="qz-next" type="button">السؤال اللي بعده</button>
-      <p class="qz-nextwait" id="qz-nextwait" hidden>مستنيين صاحب الغرفة يدوس «السؤال اللي بعده»</p>
-    </div>
-    <div class="qz-judgebox" id="qz-judgebox" hidden>
-      <div><span class="qz-jlbl">السؤال</span><div class="qz-jq" id="qz-jq">—</div></div>
-      <div><span class="qz-jlbl">الإجابة</span><div class="qz-ja" id="qz-ja">—</div></div>
-      <div class="qz-jbtns">
-        <button class="pill primary" id="qz-open">اقرا السؤال</button>
-        <button class="pill primary" id="qz-ok">صح +١</button>
-        <button class="pill danger" id="qz-no">غلط −١</button>
-        <button class="pill" id="qz-close">اقفل السؤال</button>
+      <form class="qz-answer" id="qz-form" hidden>
+        <label class="qz-answer-lbl" for="qz-in">إجابتك</label>
+        <div class="qz-answer-row">
+          <input class="input" id="qz-in" type="text" dir="auto" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="اكتب إجابتك هنا">
+          <span class="qz-left" id="qz-left"></span>
+          <button class="pill primary" id="qz-send" type="submit">ابعت</button>
+        </div>
+      </form>
+      <p class="qz-status" id="qz-status">—</p>
+      <p class="qz-skipped" id="qz-skipped" hidden></p>
+      <p class="qz-last" id="qz-last" hidden></p>
+      <div class="qz-nextbar" id="qz-nextbar" hidden>
+        <button class="pill primary wide" id="qz-next" type="button">السؤال اللي بعده</button>
+        <p class="qz-nextwait" id="qz-nextwait" hidden>مستنيين صاحب الغرفة يدوس «السؤال اللي بعده»</p>
       </div>
+      <div class="qz-judgebox" id="qz-judgebox" hidden>
+        <div><span class="qz-jlbl">السؤال</span><div class="qz-jq" id="qz-jq">—</div></div>
+        <div><span class="qz-jlbl">الإجابة</span><div class="qz-ja" id="qz-ja">—</div></div>
+        <div class="qz-jbtns">
+          <button class="pill primary" id="qz-open">اقرا السؤال</button>
+          <button class="pill primary" id="qz-ok">صح +١</button>
+          <button class="pill danger" id="qz-no">غلط −١</button>
+          <button class="pill" id="qz-close">اقفل السؤال</button>
+        </div>
+      </div>
+      <ul class="qz-scores" id="qz-scores"></ul>
     </div>
-    <ul class="qz-scores" id="qz-scores"></ul>
-    <ul class="qz-log" id="qz-log"></ul>
+    <aside class="qz-side" id="qz-side">
+      <div class="qz-side-h">
+        <span class="qz-side-t">سجل الغرفة</span>
+        <span class="qz-side-c" id="qz-side-c"></span>
+      </div>
+      <ul class="qz-log" id="qz-log"></ul>
+    </aside>
   </section>
 
   <section class="screen" id="s-qbus">

@@ -672,3 +672,26 @@ a{color:var(--accent)}
 .qz-last{font-size:12.5px;color:#8d8a84;text-align:center;margin:0;max-width:900px;line-height:1.7}
 .qz-skip.host{border-style:solid;border-color:rgba(255,193,86,.55);color:#ffd98a;background:rgba(255,193,86,.10)}
 .qz-skip.host:hover{background:rgba(255,193,86,.18)}
+
+/* ===== كازينو الألعاب: سجل الغرفة في بانل جانبي ===== */
+.qz-main{width:100%;display:flex;flex-direction:column;align-items:center;gap:inherit}
+.qz-side{width:100%;max-width:980px;margin-top:10px;display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.025);overflow:hidden}
+.qz-side-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.03)}
+.qz-side-t{font-size:12px;font-weight:800;letter-spacing:.5px;color:#9d9a94}
+.qz-side-c{font-size:11.5px;font-weight:700;color:#6f6d68;font-variant-numeric:tabular-nums}
+.qz-log{width:100%;max-width:none;margin:0;padding:9px 10px;max-height:176px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;font-size:15.5px;line-height:1.55;gap:5px;color:#c3c0b9}
+.qz-log li{padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.035)}
+.qz-log li b{color:#fff;font-weight:800}
+.qz-log li.good{color:#a9f2bf;background:rgba(142,240,168,.10)}
+.qz-log li.bad{color:#f4b0ab;background:rgba(226,100,93,.11)}
+.qz-log li.skip{color:#ffd98a;background:rgba(255,193,86,.09)}
+.qz-log li.sys{color:#9d9a94;background:transparent;text-align:center;font-size:14.5px}
+.qz-log:empty::before{content:'لسه مفيش حاجة حصلت…';display:block;color:#6f6d68;font-size:13.5px;text-align:center;padding:14px 6px}
+@media (min-width:1000px){
+  #s-quiz.is-active{flex-direction:row;align-items:flex-start;justify-content:center;gap:22px}
+  #s-quiz .qz-main{flex:1 1 auto;min-width:0;max-width:980px;gap:inherit}
+  #s-quiz .qz-side{width:340px;flex:0 0 340px;max-width:340px;margin-top:0;position:sticky;top:74px;max-height:calc(100dvh - 96px)}
+  #s-quiz .qz-side .qz-log{flex:1 1 auto;min-height:0;max-height:none;font-size:17px;line-height:1.6;padding:10px}
+  #s-quiz .qz-side .qz-log li{padding:7px 11px;border-radius:12px}
+  #s-quiz .qz-side .qz-side-t{font-size:12.5px}
+}

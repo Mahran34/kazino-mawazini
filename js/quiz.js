@@ -2117,7 +2117,7 @@ window.Games.quiz = (function () {
 
   function log(h, text) {
     var d = h.state.data;
-    d.log = (d.log || []).concat([text]).slice(-8);
+    d.log = (d.log || []).concat([text]).slice(-20);
   }
 
   function buzz(h, pid) {
@@ -2749,13 +2749,42 @@ window.Games.quiz = (function () {
       }
     }
 
+    /* سجل الغرفة · بانل جانبي */
     var lg = $('#qz-log');
-    lg.innerHTML = '';
-    (d.log || []).slice(-5).forEach(function (t) {
-      var li = document.createElement('li');
-      li.textContent = t;
-      lg.appendChild(li);
-    });
+    if (lg) {
+      var entries = (d.log || []);
+      var pnames = (state.players || []).map(function (p) { return (p.name || '').trim(); })
+        .filter(function (n) { return n.length > 0; })
+        .sort(function (a, b) { return b.length - a.length; });
+      var frag = document.createDocumentFragment();
+      entries.forEach(function (t) {
+        var li = document.createElement('li');
+        var nm = '', rest = t;
+        for (var i = 0; i < pnames.length; i++) {
+          if (t.indexOf(pnames[i]) === 0) { nm = pnames[i]; rest = t.slice(nm.length); break; }
+        }
+        if (nm) {
+          var b = document.createElement('b');
+          b.textContent = nm;
+          li.appendChild(b);
+          li.appendChild(document.createTextNode(rest));
+        } else {
+          li.textContent = t;
+        }
+        if (/[\u2212-]\s*[1\u0661]/.test(t)) li.className = 'bad';
+        else if (/\+\s*[1\u0661]/.test(t)) li.className = 'good';
+        else if (t.indexOf('\u0633\u0643\u064a\u0628') >= 0) li.className = 'skip';
+        else li.className = 'sys';
+        frag.appendChild(li);
+      });
+      lg.innerHTML = '';
+      lg.appendChild(frag);
+      var cc = $('#qz-side-c');
+      if (cc) cc.textContent = entries.length
+        ? String(entries.length).replace(/[0-9]/g, function (x) { return AR_D[+x]; }) + ' \u062d\u062f\u062b' : '';
+      lg.scrollTop = lg.scrollHeight;
+      requestAnimationFrame(function () { lg.scrollTop = lg.scrollHeight; });
+    }
   }
 
   function cardLine(d) {
