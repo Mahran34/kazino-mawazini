@@ -111,6 +111,8 @@
   $('#btn-turn-next').addEventListener('click', function () { Core.act({ t: 'next' }); });
   $('#btn-end-again').addEventListener('click', function () { Core.act({ t: 'again' }); });
 
+  $('#btn-lobby').addEventListener('click', function () { Core.act({ t: 'lobby' }); });
+
   $('#btn-retry').addEventListener('click', function () { Net.retry(); });
 
   $('#btn-rules').addEventListener('click', function () {

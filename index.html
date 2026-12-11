@@ -44,6 +44,7 @@
   <button class="back" id="btn-home" aria-label="الرئيسية"><svg class="ico"><use href="#i-home"/></svg></button>
   <div class="roomtag" id="roomtag" hidden><span id="room-code">—</span><button class="mini" id="btn-copy-top" aria-label="انسخ اللينك"><svg class="ico"><use href="#i-link"/></svg></button></div>
   <div class="roomtag" id="name-tag"><span id="who-tag">—</span></div>
+  <button class="back" id="btn-lobby" aria-label="اللوبي" title="ارجع اللوبي وغيّر اللعبة" hidden><svg class="ico"><use href="#i-users"/></svg></button>
   <button class="back" id="btn-rules" aria-label="إزاي تلعب"><svg class="ico"><use href="#i-question"/></svg></button>
 </div>
 
@@ -127,6 +128,11 @@
       <button class="pill" id="btn-copy"><span class="ic"><svg class="ico"><use href="#i-copy"/></svg></span> انسخ اللينك</button>
       <button class="pill" id="btn-share"><span class="ic"><svg class="ico"><use href="#i-link"/></svg></span> ابعته واتساب</button>
     </div>
+    <p class="sub" id="lobby-game">اللعبة: —</p>
+    <div class="game-switch" id="game-switch" hidden>
+      <p class="field-label"><svg class="ico"><use href="#i-dice"/></svg> غيّر اللعبة من غير ما حد يخرج</p>
+      <div class="chips" id="game-chips"></div>
+    </div>
     <ul class="players" id="lobby-players"></ul>
     <div class="fields" id="settings-slot"></div>
     <button class="pill primary wide" id="btn-start"><span class="ic"><svg class="ico"><use href="#i-play"/></svg></span> <span class="lbl">ابدأ</span></button>
@@ -179,7 +185,7 @@
     <p class="hint">اسألوا بعض عن المكان، والجاسوس يجاوب من غير ما يتكشف</p>
     <ul class="players small" id="round-players"></ul>
     <div class="actions">
-      <button class="pill" id="btn-guess"><span class="ic"><svg class="ico"><use href="#i-spy"/></svg></span> عرفت المكان</button>
+      <button class="pill" id="btn-guess"><span class="ic"><svg class="ico"><use href="#i-spy"/></svg></span> <span id="btn-guess-lbl">عرفت المكان</span></button>
       <button class="pill" id="btn-accuse"><span class="ic"><svg class="ico"><use href="#i-users"/></svg></span> مسكنا الجاسوس</button>
     </div>
   </section>
@@ -202,7 +208,7 @@
   </section>
 
   <section class="screen" id="s-guess">
-    <h2 class="title">المكان إيه؟</h2>
+    <h2 class="title" id="guess-title">المكان إيه؟</h2>
     <p class="sub">لو عرفت صح الجواسيس كسبوا، لو غلط الفريق كسب</p>
     <div class="chips guess-list" id="guess-list"></div>
     <button class="pill primary wide" id="btn-guess-send" disabled>قول المكان</button>
@@ -215,7 +221,7 @@
     <div class="result-card">
       <p class="rk">الجواسيس</p>
       <p class="rv" id="result-spies">—</p>
-      <p class="rk">المكان</p>
+      <p class="rk" id="result-place-k">المكان</p>
       <p class="rv accent" id="result-place">—</p>
     </div>
     <ul class="scores" id="result-scores"></ul>

@@ -279,10 +279,13 @@ window.Games.gasoos = (function () {
   }
 
   /* ---------- الرسم ---------- */
-  function reasonText(r) {
+  /* اسم اللي بنخمنه بيتغير حسب القسم: أماكن = المكان · أكل = الأكلة */
+  function nounOf(cat) { return cat === 'food' ? 'الأكلة' : 'المكان'; }
+  function reasonText(r, cat) {
     if (!r) return '';
+    var n = nounOf(cat);
     if (r.reason === 'time') return 'الوقت خلص ومحدش عرف مين الجاسوس';
-    if (r.reason === 'guess') return (r.guesser || 'الجاسوس') + ' عرف المكان صح: ' + (r.placeGuess || '');
+    if (r.reason === 'guess') return (r.guesser || 'الجاسوس') + ' عرف ' + n + ' صح: ' + (r.placeGuess || '');
     if (r.reason === 'wrongguess') return (r.guesser || 'الجاسوس') + ' قال ' + (r.placeGuess || '') + ' وده غلط';
     if (r.reason === 'accuse') return 'الفريق مسك الجاسوس: ' + (r.target || '');
     if (r.reason === 'wrongaccuse') return 'الفريق اتهم ' + (r.target || '') + ' وده مش الجاسوس';
@@ -328,13 +331,15 @@ window.Games.gasoos = (function () {
     } else waitEl.hidden = true;
 
     if (roleOk) {
+      var cat = (myRole && myRole.cat) || state.settings.cat;
+      var noun = nounOf(cat);
       card.className = 'rolecard ' + (myRole.spy ? 'spy' : 'player');
       if (myRole.spy) {
-        $('#role-kind').textContent = 'من غير مكان';
+        $('#role-kind').textContent = 'من غير ' + noun;
         $('#role-main').textContent = 'انت جاسوس';
-        $('#role-note').textContent = 'اعمل كأنك فاهم · اسمع كلام اللاعبين وحاول تعرف المكان';
+        $('#role-note').textContent = 'اعمل كأنك فاهم · اسمع كلام اللاعبين وحاول تعرف ' + noun;
       } else {
-        $('#role-kind').textContent = 'المكان';
+        $('#role-kind').textContent = noun;
         $('#role-main').textContent = myRole.place;
         $('#role-note').textContent = 'متقولوش بصوت عالي · الجاسوس مش شايفه';
       }
@@ -354,6 +359,8 @@ window.Games.gasoos = (function () {
     state.players.forEach(function (p) { list.appendChild(Core.ui.playerRow(p, { ready: true })); });
     var roleOk = myRole && myRole.round === state.round;
     $('#btn-guess').hidden = !(roleOk && myRole.spy);
+    var gLbl = $('#btn-guess-lbl');
+    if (gLbl) gLbl.textContent = 'عرفت ' + nounOf((myRole && myRole.cat) || state.settings.cat);
   }
 
   function tick(state) {
@@ -391,7 +398,11 @@ window.Games.gasoos = (function () {
     Core.ui.show('s-guess');
     var list = $('#guess-list');
     list.innerHTML = '';
-    var words = WORDS[(myRole && myRole.cat) || state.settings.cat] || WORDS.places;
+    var cat = (myRole && myRole.cat) || state.settings.cat;
+    var noun = nounOf(cat);
+    var gt = $('#guess-title');
+    if (gt) gt.textContent = noun + ' إيه؟';
+    var words = WORDS[cat] || WORDS.places;
     words.forEach(function (w) {
       var b = document.createElement('button');
       b.className = 'chip' + (pickedPlace === w ? ' is-on' : '');
@@ -400,6 +411,7 @@ window.Games.gasoos = (function () {
       list.appendChild(b);
     });
     $('#btn-guess-send').disabled = !pickedPlace;
+    $('#btn-guess-send').textContent = 'قول ' + noun;
   }
 
   function renderVote(state) {
@@ -418,8 +430,10 @@ window.Games.gasoos = (function () {
     Core.ui.show('s-result');
     var r = state.data.result || {};
     $('#result-title').textContent = r.winner === 'spies' ? 'الجواسيس كسبوا' : 'الفريق كسب';
-    $('#result-sub').textContent = reasonText(r);
+    $('#result-sub').textContent = reasonText(r, state.settings.cat);
     $('#result-spies').textContent = (r.spies || []).join(' · ') || '—';
+    var rk = $('#result-place-k');
+    if (rk) rk.textContent = nounOf(state.settings.cat);
     $('#result-place').textContent = r.place || '—';
     Core.ui.scoresList($('#result-scores'), state.players);
     $('#btn-next').hidden = !isHost;

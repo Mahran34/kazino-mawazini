@@ -171,6 +171,8 @@ window.Core = (function () {
     p.connected = true;
     if (msg.t === 'ping') return;
     if (msg.t === 'bye') { p.connected = false; push(); return; }
+    if (msg.t === 'setgame') { if (msg.pid === me.pid) setGame(msg.game); return; }
+    if (msg.t === 'lobby') { if (msg.pid === me.pid) toLobby(); return; }
     var g = game();
     if (g && g.onAction) g.onAction(host, msg, p);
   }
@@ -232,6 +234,11 @@ window.Core = (function () {
     if (m.t === 'state') {
       state = m.s;
       lost = false;
+      if (state && state.game && state.game !== S.game && window.Games[state.game]) {
+        S.game = state.game;
+        syncGameUI();
+        toast('اللعبة اتغيرت لـ' + window.Games[state.game].title, 2600);
+      }
       if (state.players && state.players.some(function (p) { return p.pid === me.pid; })) stopHello();
       render();
     } else if (m.t === 'event') {
@@ -335,9 +342,94 @@ window.Core = (function () {
     var need = g && g.minPlayers ? g.minPlayers : 1;
     return { ok: n >= need, have: n, need: need, left: Math.max(0, need - n), title: g ? g.title : 'اللعبة' };
   }
+  /* ---------- تبديل اللعبة جوه نفس الغرفة ---------- */
+  var chipsBuilt = false;
+  function buildGameChips() {
+    var box = $('#game-chips');
+    if (!box) return;
+    if (!chipsBuilt) {
+      var seen = {};
+      $$('.game-card[data-game]').forEach(function (card) {
+        var id = card.getAttribute('data-game');
+        var g = window.Games[id];
+        if (!g || seen[id]) return;
+        seen[id] = 1;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.setAttribute('data-game', id);
+        b.textContent = g.title;
+        b.addEventListener('click', function () {
+          if (S.game === id) return;
+          act({ t: 'setgame', game: id });
+        });
+        box.appendChild(b);
+      });
+      chipsBuilt = true;
+    }
+    $$('#game-chips .chip').forEach(function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-game') === S.game);
+    });
+  }
+
+  function syncGameUI() {
+    var g = game();
+    var lg = $('#lobby-game');
+    if (lg) lg.textContent = 'اللعبة: ' + (g ? g.title : '—');
+    var gsw = $('#game-switch');
+    if (gsw) gsw.hidden = !S.isHost;
+    if (S.isHost) buildGameChips();
+    var slot = $('#settings-slot');
+    if (slot && slot.dataset.game && slot.dataset.game !== S.game) slot.dataset.game = '';
+    try {
+      if (S.game && S.code && history.replaceState) {
+        var u = new URL(location.href);
+        u.searchParams.set('g', S.game);
+        u.searchParams.set('r', S.code);
+        history.replaceState(null, '', u.pathname + (u.search || ''));
+      }
+    } catch (e) {}
+  }
+
+  /* صاحب الغرفة بس · الغرفة واللاعبين بيفضلوا زي ما هم */
+  function setGame(id) {
+    var g = window.Games[id];
+    if (!S.isHost || !g || id === S.game) return;
+    stopTicker();
+    S.game = id;
+    host.state = { game: id, phase: 'lobby', settings: g.defaultSettings(), round: 0, remain: 0, data: {} };
+    host.players.forEach(function (p) { p.ready = false; });
+    push();
+    syncGameUI();
+    toast('اللعبة بقت ' + g.title, 2600);
+  }
+
+  /* صاحب الغرفة بس · الرجوع للوبي من غير ما الغرفة تقفل */
+  function toLobby() {
+    if (!S.isHost) return;
+    stopTicker();
+    var s = host.state || {};
+    host.state = {
+      game: S.game, phase: 'lobby',
+      settings: s.settings || (game() ? game().defaultSettings() : {}),
+      round: s.round || 0, remain: 0, data: {}
+    };
+    host.players.forEach(function (p) { p.ready = false; });
+    push();
+    toast('رجعنا اللوبي · الغرفة زي ما هي', 2400);
+  }
+
+  function paintLobbyBtn() {
+    var b = $('#btn-lobby');
+    if (!b) return;
+    b.hidden = !(S.isHost && S.joined && state && state.phase && state.phase !== 'lobby');
+  }
+
   function renderLobby() {
     var g = game();
     if (!g) return;
+    paintLobbyBtn();
+    syncGameUI();
     var list = $('#lobby-players');
     list.innerHTML = '';
     var players = S.isHost ? host.players : (state ? state.players : []);
@@ -379,6 +471,7 @@ window.Core = (function () {
   function render() {
     if (lost) return;
     if (!S.joined) return;
+    paintLobbyBtn();
     if (!state || state.phase === 'lobby') { showScreen('s-lobby'); renderLobby(); return; }
     var g = game();
     if (!g) return;

@@ -36,6 +36,12 @@ window.Games.draw = (function () {
       .trim()
       .toLowerCase();
   }
+  /* المسافات مالهاش لازمة: «جمال عبدالناصر» = «جمال عبد الناصر» */
+  function sameText(a, b) {
+    var x = normalize(a), y = normalize(b);
+    if (!x || !y) return false;
+    return x === y || x.replace(/ /g, '') === y.replace(/ /g, '');
+  }
   function lev(a, b) {
     var m = a.length, n = b.length, i, j, prev = [], cur = [];
     if (!m) return n;
@@ -249,7 +255,7 @@ window.Games.draw = (function () {
       if (!text) return;
       var isDrawer = p.pid === d.drawerPid;
       var already = (d.guessed || {})[p.pid];
-      var correct = !isDrawer && !already && normalize(text) === normalize(secret.word);
+      var correct = !isDrawer && !already && sameText(text, secret.word);
       if (correct) {
         var order = Object.keys(d.guessed || {}).length;
         var pts = SCALE[Math.min(order, SCALE.length - 1)];
