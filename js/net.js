@@ -1,15 +1,33 @@
-/* النقل: MQTT over WebSocket + تشفير الرسايل بمفتاح مشتق من كود الغرفة */
+/* النقل: MQTT over WebSocket على أكتر من بروكر في نفس الوقت + تشفير الرسايل بمفتاح مشتق من كود الغرفة
+
+   ليه أكتر من بروكر؟ البروكرات العامة مش مضمونة: ساعات واحد منهم بيبقى بطيء أو محجوب على شبكة
+   حد من اللاعبين. لو كل واحد اتصل بالبروكر اللي رد عليه الأول، ممكن صاحب الغرفة يبقى على بروكر
+   واللاعبين على بروكر تاني، والرسايل متوصلش لحد — الغرفة تفضل فاضية واللعبة متبدأش.
+   الحل: كل جهاز بيتصل بالبروكرين، بيشترك في نفس المواضيع في الاتنين، وبيبعت على الاتنين.
+   اللي بيوصل مرتين بيتشال بالمعرّف (mid) عشان مفيش تكرار. */
 window.Net = (function () {
   'use strict';
 
-  var BROKER = 'wss://broker.emqx.io:8084/mqtt';
+  var BROKERS = [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt'
+  ];
   var enc = new TextEncoder();
   var dec = new TextDecoder();
-  var client = null;
+  var links = [];          // [{url, client, up, waiters}]
   var key = null;          // CryptoKey (AES-GCM)
   var base = null;         // بادئة المواضيع
+  var subs = [];           // المواضيع اللي لازم نبقى مشتركين فيها على كل بروكر
   var handlers = {};
-  var connected = false;
+  var connState = 'idle';
+  var connectPromise = null;
+  var retryTimer = null;
+  var healTimer = null;
+  var seq = 0;
+  var seen = Object.create(null);
+  var seenQ = [];
+
+  var OFFLINE_MSG = 'مش قادرين نتصل بالسيرفر. لو في VPN شغال اقفله، أو جرّب شبكة تانية (واي فاي أو داتا)، وبعدين اضغط «جرّب تاني».';
 
   function on(type, fn) { (handlers[type] = handlers[type] || []).push(fn); }
   function emit(type, msg) {
@@ -59,116 +77,216 @@ window.Net = (function () {
     } catch (e) { return null; }
   }
 
-  var BROKERS = [
-    'wss://broker.emqx.io:8084/mqtt',
-    'wss://broker.hivemq.com:8884/mqtt'
-  ];
-  var bIdx = 0;
-  var connState = 'idle';
-  var retryTimer = null;
-  var OFFLINE_MSG = 'مش قادرين نتصل بالسيرفر. لو في VPN شغال اقفله، أو جرّب شبكة تانية (واي فاي أو داتا)، وبعدين اضغط «جرّب تاني».';
+  function anyUp() {
+    for (var i = 0; i < links.length; i++) if (links[i].up) return true;
+    return false;
+  }
 
   function setConn(s, text) {
+    var was = connState;
     connState = s;
     emit('conn', s);
     if (text !== undefined) emit('status', text);
+    if (s === 'connected' && was !== 'connected') emit('connect', s);
   }
 
+  /* ---------- الاستقبال ---------- */
   function onMessage(topic, payload) {
     if (!key) return;
     open(payload.toString()).then(function (m) {
       if (!m) return;
+      /* نفس الرسالة بتوصل من البروكرين — بناخد أول نسخة بس */
+      if (m.mid) {
+        if (seen[m.mid]) return;
+        seen[m.mid] = 1;
+        seenQ.push(m.mid);
+        if (seenQ.length > 500) delete seen[seenQ.shift()];
+      }
       if (topic.slice(-2) === '/s') emit('state', m);
       else if (topic.slice(-2) === '/a') emit('action', m);
       else if (topic.indexOf('/p/') > 0) emit('private', m);
     });
   }
 
-  function scheduleRetry() {
-    if (retryTimer) return;
-    retryTimer = setTimeout(function () { retryTimer = null; connect().catch(function () {}); }, 6000);
+  /* ---------- الروابط ---------- */
+  function resubscribe(link) {
+    if (!link.up || !link.client || !subs.length) return;
+    for (var i = 0; i < subs.length; i++) {
+      try { link.client.subscribe(subs[i], { qos: 0 }); } catch (e) { /* ignore */ }
+    }
   }
 
-  function tryBroker(i) {
+  function wakeWaiters(link, ok) {
+    var ws = link.waiters;
+    link.waiters = [];
+    for (var i = 0; i < ws.length; i++) { try { ws[i](ok); } catch (e) { /* ignore */ } }
+  }
+
+  function openLink(link) {
+    if (link.client) { try { link.client.end(true); } catch (e) { /* ignore */ } link.client = null; }
+    link.up = false;
+    var c;
+    try {
+      c = mqtt.connect(link.url, {
+        clientId: 'kzm_' + Math.random().toString(16).slice(2, 12),
+        clean: true, keepalive: 30, connectTimeout: 9000, reconnectPeriod: 0
+      });
+    } catch (e) { wakeWaiters(link, false); return; }
+    link.client = c;
+    /* كل الهاندلرز بتاعت العميل ده بس: لو اتعمل عميل جديد للرابط، القديم ما يلخبطش الجديد */
+    c.on('connect', function () {
+      if (link.client !== c) return;
+      link.up = true;
+      resubscribe(link);
+      setConn('connected', null);
+      wakeWaiters(link, true);
+    });
+    c.on('message', onMessage);
+    c.on('error', function () {
+      if (link.client !== c) return;
+      link.up = false;
+    });
+    c.on('close', function () {
+      if (link.client !== c) return;
+      var wasUp = link.up;
+      link.up = false;
+      link.client = null;
+      wakeWaiters(link, false);
+      if (anyUp()) { healSoon(); return; }
+      if (wasUp || connState === 'connected') setConn('offline', OFFLINE_MSG);
+      scheduleRetry();
+    });
+  }
+
+  function ensureLinks() {
+    if (links.length) return;
+    links = BROKERS.map(function (url) { return { url: url, client: null, up: false, waiters: [] }; });
+  }
+
+  /* لو بروكر وقع والتاني شغال، بنحاول نرجّعه في الخلفية من غير ما نزعّل اللاعب */
+  function healSoon() {
+    if (healTimer) return;
+    healTimer = setTimeout(function () {
+      healTimer = null;
+      ensureLinks();
+      for (var i = 0; i < links.length; i++) {
+        if (!links[i].up && !links[i].client) openLink(links[i]);
+      }
+    }, 8000);
+  }
+
+  function scheduleRetry() {
+    if (retryTimer) return;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      connect().catch(function () {});
+    }, 6000);
+  }
+
+  function waitUp(link, ms) {
     return new Promise(function (resolve, reject) {
-      var url = BROKERS[i];
-      if (client) { try { client.end(true); } catch (e) {} client = null; }
-      var c;
-      try {
-        c = mqtt.connect(url, {
-          clientId: 'kzm_' + Math.random().toString(16).slice(2, 12),
-          clean: true, keepalive: 30, connectTimeout: 9000, reconnectPeriod: 0
-        });
-      } catch (e) { return reject(e); }
-      client = c;
+      if (link.up) { resolve(); return; }
       var done = false;
       var t = setTimeout(function () {
-        if (done) return; done = true;
-        try { c.end(true); } catch (e) {}
+        if (done) return;
+        done = true;
         reject(new Error('timeout'));
-      }, 11000);
-      c.on('connect', function () {
-        if (done) return; done = true; clearTimeout(t);
-        connected = true; bIdx = i;
-        setConn('connected', null);
-        resolve();
+      }, ms);
+      link.waiters.push(function (ok) {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        if (ok) resolve(); else reject(new Error('down'));
       });
-      c.on('error', function () {
-        if (done) return; done = true; clearTimeout(t);
-        try { c.end(true); } catch (e) {}
-        reject(new Error('error'));
-      });
-      c.on('close', function () {
-        connected = false;
-        if (!done) { done = true; clearTimeout(t); reject(new Error('close')); return; }
-        setConn('offline', OFFLINE_MSG);
-        scheduleRetry();
-      });
-      c.on('message', onMessage);
     });
   }
 
   function connect() {
-    if (client && client.connected) { setConn('connected', null); return Promise.resolve(); }
+    if (anyUp()) { setConn('connected', null); return Promise.resolve(); }
+    /* اتصال واحد بس في نفس الوقت: الضغط على «يلا» وانت لسه بتتصل ما يعملش اتصالين يتخانقوا */
+    if (connectPromise) return connectPromise;
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    ensureLinks();
     setConn('connecting', 'بنتصل بالسيرفر…');
-    var idx = 0;
-    function next() {
-      if (idx >= BROKERS.length) {
-        setConn('offline', OFFLINE_MSG);
-        scheduleRetry();
-        return Promise.reject(new Error('offline'));
-      }
-      var i = (bIdx + idx) % BROKERS.length;
-      idx++;
-      return tryBroker(i).catch(function () { return next(); });
-    }
-    return next();
+    links.forEach(function (l) {
+      if (l.client && l.client.connected) { l.up = true; return; }
+      if (!l.up && !l.client) openLink(l);
+    });
+
+    var p = new Promise(function (resolve, reject) {
+      var left = links.length, settled = false;
+      links.forEach(function (l) {
+        waitUp(l, 12000).then(function () {
+          if (settled) return;
+          settled = true;
+          resolve();
+        }, function () {
+          left--;
+          if (!settled && left <= 0) {
+            settled = true;
+            reject(new Error('offline'));
+          }
+        });
+      });
+    });
+
+    connectPromise = p.then(function () {
+      connectPromise = null;
+      setConn('connected', null);
+    }, function (e) {
+      connectPromise = null;
+      setConn('offline', OFFLINE_MSG);
+      scheduleRetry();
+      throw e;
+    });
+    return connectPromise;
   }
 
   function retry() { return connect().catch(function () {}); }
 
   function subscribe(list) {
-    if (!client) return;
-    list.forEach(function (t) { client.subscribe(t, { qos: 0 }); });
+    list.forEach(function (t) { if (subs.indexOf(t) < 0) subs.push(t); });
+    for (var i = 0; i < links.length; i++) {
+      if (!links[i].up || !links[i].client) continue;
+      for (var j = 0; j < list.length; j++) {
+        try { links[i].client.subscribe(list[j], { qos: 0 }); } catch (e) { /* ignore */ }
+      }
+    }
   }
   function unsubscribe(list) {
-    if (!client) return;
-    list.forEach(function (t) { try { client.unsubscribe(t); } catch (e) {} });
+    list.forEach(function (t) {
+      var i = subs.indexOf(t);
+      if (i >= 0) subs.splice(i, 1);
+    });
+    for (var i = 0; i < links.length; i++) {
+      if (!links[i].client) continue;
+      for (var j = 0; j < list.length; j++) {
+        try { links[i].client.unsubscribe(list[j]); } catch (e) { /* ignore */ }
+      }
+    }
   }
 
   async function openRoom(code, isHost, pid) {
     await derive(code);
+    subs = [];
     subscribe([base + '/s', base + '/p/' + pid]);
     if (isHost) subscribe([base + '/a']);
     return base;
   }
-  function becomeHost() { subscribe([base + '/a']); }
-  function dropHost() { unsubscribe([base + '/a']); }
+  function becomeHost() { if (base) subscribe([base + '/a']); }
+  function dropHost() { if (base) unsubscribe([base + '/a']); }
 
   function send(topic, obj) {
-    if (!client || !client.connected || !key) return;
-    seal(obj).then(function (s) { if (client && client.connected) client.publish(topic, s, { qos: 0 }); });
+    if (!anyUp() || !key) return;
+    if (!obj) obj = {};
+    if (!obj.mid) obj.mid = 'm' + (++seq) + '_' + Math.random().toString(36).slice(2, 8);
+    seal(obj).then(function (s) {
+      for (var i = 0; i < links.length; i++) {
+        var l = links[i];
+        if (!l.up || !l.client) continue;
+        try { l.client.publish(topic, s, { qos: 0 }); } catch (e) { /* ignore */ }
+      }
+    });
   }
 
   return {
@@ -181,9 +299,22 @@ window.Net = (function () {
     send: send,
     seal: seal,
     topicBase: function () { return base; },
-    isConnected: function () { return connected; },
+    isConnected: function () { return anyUp(); },
     retry: retry,
     status: function () { return connState; },
-    close: function () { if (client) { try { client.end(true); } catch (e) {} } client = null; connected = false; key = null; base = null; }
+    close: function () {
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      if (healTimer) { clearTimeout(healTimer); healTimer = null; }
+      for (var i = 0; i < links.length; i++) {
+        var l = links[i];
+        l.up = false;
+        l.waiters = [];
+        if (l.client) { try { l.client.end(true); } catch (e) { /* ignore */ } l.client = null; }
+      }
+      connectPromise = null;
+      connState = 'idle';
+      key = null; base = null; subs = [];
+      seen = Object.create(null); seenQ = [];
+    }
   };
 })();

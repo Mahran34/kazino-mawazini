@@ -169,7 +169,7 @@ window.Games.draw = (function () {
     var ms = h.state.settings.seconds * 1000;
     secret.hints.push(setTimeout(function () { revealLetter(h); }, Math.round(ms * 0.45)));
     secret.hints.push(setTimeout(function () { revealLetter(h); }, Math.round(ms * 0.75)));
-    Core.sendPrivate(d.drawerPid, { t: 'word', word: word });
+    Core.sendPrivate(d.drawerPid, { t: 'word', word: word, turn: d.turn });
     h.state.phase = 'draw';
     d.mask = maskOf(word, 0);
     d.startedAt = Date.now();
@@ -292,7 +292,7 @@ window.Games.draw = (function () {
       Core.sendPrivate(p.pid, { t: 'options', options: secret.options, turn: d.turn });
     }
     if (h.state.phase === 'draw' && d.drawerPid === p.pid) {
-      Core.sendPrivate(p.pid, { t: 'word', word: secret.word });
+      Core.sendPrivate(p.pid, { t: 'word', word: secret.word, turn: d.turn });
     }
   }
 
@@ -304,7 +304,7 @@ window.Games.draw = (function () {
       return;
     }
     if (p.t === 'options') { Core._options = p; Core.render(); }
-    else if (p.t === 'word') { Core._word = p.word; Core.render(); }
+    else if (p.t === 'word') { Core._word = p.word; Core._wordTurn = p.turn; Core.render(); }
   }
 
   function onEvent(e, fromSelf) {
@@ -555,8 +555,9 @@ window.Games.draw = (function () {
     var isDrawer = d.drawerPid === ctx.me.pid;
 
     if (state.phase === 'pick') {
-      if (isDrawer && !Core._options) askPrivate();
-      if (isDrawer && Core._options) { renderPick(Core._options); return; }
+      var haveOpts = Core._options && Core._options.turn === d.turn;
+      if (isDrawer && !haveOpts) askPrivate();
+      if (isDrawer && haveOpts) { renderPick(Core._options); return; }
       Core.ui.show('s-draw');
       setDrawerUI(false);
       $('#draw-word').textContent = 'بنجهز…';
@@ -568,7 +569,8 @@ window.Games.draw = (function () {
     }
     if (state.phase === 'draw') {
       if (local.turn !== d.turn) { local.turn = d.turn; local.private = []; }
-      if (isDrawer && !Core._word) askPrivate();
+      var haveWord = Core._word && Core._wordTurn === d.turn;
+      if (isDrawer && !haveWord) askPrivate();
       Core.ui.show('s-draw');
       $('#draw-overlay').hidden = true;
       setDrawerUI(isDrawer);
@@ -577,7 +579,7 @@ window.Games.draw = (function () {
         if (gi) { gi.disabled = true; gi.placeholder = 'خمّنت صح ✓ · استنى الباقي'; }
       }
       if (isDrawer) {
-        $('#draw-word').textContent = Core._word || secret.word || '';
+        $('#draw-word').textContent = (haveWord ? Core._word : (secret.word || ''));
       } else {
         $('#draw-word').textContent = d.mask || '';
       }

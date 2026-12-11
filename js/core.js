@@ -111,7 +111,7 @@ window.Core = (function () {
 
   /* ---------- حالة عامة ---------- */
   function push() {
-    if (!S.isHost) return;
+    if (!S.isHost || !host.state) return;
     var g0 = game();
     if (g0 && g0.beforePush) { try { g0.beforePush(host); } catch (e) {} }
     host.rev++;
@@ -154,17 +154,19 @@ window.Core = (function () {
     if (!S.isHost) return;
     var p = host.players.filter(function (x) { return x.pid === msg.pid; })[0];
     if (msg.t === 'hello') {
+      var gh = game();
       if (!p) {
         p = { pid: msg.pid, name: (msg.name || 'لاعب').slice(0, 14), ready: false, score: 0, connected: true, lastSeen: Date.now() };
         host.players.push(p);
-        var g = game();
-        if (g && g.onHello) g.onHello(host, p);
       } else {
         p.name = (msg.name || p.name).slice(0, 14);
         p.connected = true;
       }
       p.lastSeen = Date.now();
       sendPrivate(msg.pid, { t: 'you', pid: msg.pid, game: S.game, code: S.code });
+      /* بنبعت تاني أي حاجة خاصة اللاعب محتاجها (كلمة الرسم، كارت الكلمة المخفية، الدور...)
+         عشان لو رسالة خاصة ضاعت في الشبكة، اللاعب يطلبها من تاني واللعبة تكمّل بدل ما تعلّق */
+      if (gh && gh.onHello) { try { gh.onHello(host, p); } catch (e) { /* ignore */ } }
       push();
       return;
     }
@@ -234,6 +236,8 @@ window.Core = (function () {
     if (S.isHost) return;
     lastStateAt = Date.now();
     if (m.t === 'state') {
+      /* حالة قديمة وصلت متأخرة ما ترجعش اللعبة لورا */
+      if (state && m.s && typeof m.s.rev === 'number' && typeof state.rev === 'number' && m.s.rev < state.rev) return;
       state = m.s;
       lost = false;
       if (state && state.game && state.game !== S.game && window.Games[state.game]) {
@@ -263,7 +267,7 @@ window.Core = (function () {
   Net.on('status', function (text) { setNet(text); });
   Net.on('connect', function () {
     setNet(null);
-    if (S.joined && !S.isHost) startHello();
+    if (S.joined && !S.isHost && Net.topicBase()) startHello();
     if (S.isHost) push();
   });
 

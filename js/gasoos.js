@@ -315,6 +315,14 @@ window.Games.gasoos = (function () {
     if (state.phase === 'result') { renderResult(state, isHost); return; }
   }
 
+  var lastAsk = 0;
+  /* لو رسالة الدور الخاصة ضاعت في الشبكة، بنطلبها من صاحب الغرفة من تاني */
+  function askRole() {
+    if (Date.now() - lastAsk < 2500) return;
+    lastAsk = Date.now();
+    Core.act({ t: 'hello', pid: Core.me.pid, name: Core.me.name });
+  }
+
   function renderRole(state, me) {
     Core.ui.show('s-role');
     var card = $('#role-card');
@@ -348,6 +356,7 @@ window.Games.gasoos = (function () {
       $('#role-kind').textContent = '';
       $('#role-main').textContent = 'بنجهز دورك…';
       $('#role-note').textContent = 'لو مطول، استنى ثانية';
+      askRole();
     }
   }
 
