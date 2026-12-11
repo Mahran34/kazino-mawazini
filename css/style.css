@@ -312,19 +312,25 @@ a{color:var(--accent)}
 .bus-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;max-width:560px}
 .letter-badge{width:76px;height:76px;border-radius:22px;display:grid;place-items:center;font-size:40px;font-weight:800;background:var(--pill);color:var(--pill-ink)}
 .bus-form{width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px}
-.bus-field{display:flex;align-items:center;gap:10px}
+.bus-field{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .bus-field .k{width:56px;color:var(--muted);font-size:14.5px;font-weight:700;flex:0 0 56px}
 .bus-field .input{flex:1;min-width:0}
+.bus-hint{flex:0 0 100%;font-size:11.5px;color:var(--danger);line-height:1.5;padding-right:6px;display:none}
+.bus-field.bad .bus-hint{display:block}
+.bus-field.bad .input{border-color:rgba(226,100,93,.6)}
 .bus-reveal{width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px}
 .bus-card{border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.03);padding:12px}
 .bus-card.me{border-color:rgba(46,198,184,.4)}
 .bus-card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;font-size:15px}
+.bus-card-name{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.bus-auto{font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:1px 6px}
 .bus-tot{color:var(--gold);font-weight:800}
 .bus-card ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
 .bus-card li{display:flex;align-items:center;gap:8px;font-size:14px;padding:5px 8px;border-radius:10px;background:rgba(255,255,255,.02)}
 .bus-card li .k{width:52px;color:var(--muted);font-size:12.5px;flex:0 0 52px}
 .bus-card li .v{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bus-card li .p{color:var(--gold);font-weight:700;font-size:12.5px}
+.bus-card li .why{color:var(--danger);font-size:11px;white-space:nowrap;opacity:.9}
 .bus-card li.ok{background:rgba(46,198,184,.10)}
 .bus-card li.half{background:rgba(227,179,65,.08)}
 .bus-card li.no{opacity:.6}

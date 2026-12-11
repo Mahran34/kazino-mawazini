@@ -112,6 +112,8 @@ window.Core = (function () {
   /* ---------- حالة عامة ---------- */
   function push() {
     if (!S.isHost) return;
+    var g0 = game();
+    if (g0 && g0.beforePush) { try { g0.beforePush(host); } catch (e) {} }
     host.rev++;
     var s = {
       game: S.game, phase: host.state.phase, host: me.pid, rev: host.rev,
