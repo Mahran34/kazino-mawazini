@@ -15,7 +15,9 @@ window.Core = (function () {
 
   var me = {
     pid: (function () { try { return sessionStorage.getItem('kzm_pid') || rid(8); } catch (e) { return rid(8); } })(),
-    name: (function () { try { return localStorage.getItem('kzm_name') || ''; } catch (e) { return ''; } })()
+    name: (function () { try { return localStorage.getItem('kzm_name') || ''; } catch (e) { return ''; } })(),
+    /* بصمة الجهاز: ثابتة في المتصفح حتى لو الاسم اتغير · التوتال بيتجمع عليها */
+    did: (window.Device && window.Device.did) || ''
   };
   try { sessionStorage.setItem('kzm_pid', me.pid); } catch (e) {}
 
@@ -25,7 +27,7 @@ window.Core = (function () {
   var lost = false;
 
   var host = {
-    players: [], state: null, rev: 0, timer: null, deadline: 0, remain: 0
+    players: [], state: null, rev: 0, run: 0, timer: null, deadline: 0, remain: 0
   };
 
   function game() { return window.Games[S.game]; }
@@ -115,8 +117,17 @@ window.Core = (function () {
     var g0 = game();
     if (g0 && g0.beforePush) { try { g0.beforePush(host); } catch (e) {} }
     host.rev++;
+    /* «جلسة» جديدة كل ما نخرج من اللوبي أو من شاشة النهاية ونبدأ لعب.
+       التوتال بيستخدم الرقم ده عشان يفرّق بين جلسة وجلسة من غير ما يعدّل أي لعبة. */
+    var prevPhase = host.lastPhase, nowPhase = host.state.phase;
+    if (prevPhase && prevPhase !== nowPhase &&
+        (prevPhase === 'lobby' || prevPhase === 'gameend') &&
+        nowPhase !== 'lobby' && nowPhase !== 'gameend') {
+      host.run = (host.run || 0) + 1;
+    }
+    host.lastPhase = nowPhase;
     var s = {
-      game: S.game, phase: host.state.phase, host: me.pid, rev: host.rev,
+      game: S.game, phase: host.state.phase, host: me.pid, rev: host.rev, run: host.run,
       players: host.players.map(function (p) {
         return { pid: p.pid, name: p.name, ready: !!p.ready, score: p.score || 0, connected: p.connected !== false };
       }),
@@ -162,6 +173,9 @@ window.Core = (function () {
         p.name = (msg.name || p.name).slice(0, 14);
         p.connected = true;
       }
+      /* بصمة الجهاز والـIP: بيتسجلوا عند صاحب الغرفة للمراجعة، ومش بيتوزعوا على باقي اللاعبين */
+      if (msg.did) p.did = String(msg.did).slice(0, 40);
+      if (msg.ip) p.ip = String(msg.ip).slice(0, 45);
       p.lastSeen = Date.now();
       sendPrivate(msg.pid, { t: 'you', pid: msg.pid, game: S.game, code: S.code });
       /* بنبعت تاني أي حاجة خاصة اللاعب محتاجها (كلمة الرسم، كارت الكلمة المخفية، الدور...)
@@ -214,7 +228,9 @@ window.Core = (function () {
   /* ---------- العميل ---------- */
   function startHello() {
     stopHello();
-    var send = function () { Net.send(Net.topicBase() + '/a', { t: 'act', a: { t: 'hello', pid: me.pid, name: me.name } }); };
+    var send = function () {
+      Net.send(Net.topicBase() + '/a', { t: 'act', a: { t: 'hello', pid: me.pid, name: me.name, did: me.did, ip: (window.Device ? Device.ip() : '') } });
+    };
     send();
     hello = setInterval(send, 2000);
     ping = setInterval(function () {
@@ -295,13 +311,26 @@ window.Core = (function () {
     if (S.isHost) push();
   });
 
+  /* الـIP بيوصل بعد ثانية تقريبًا: بنبعته لصاحب الغرفة أول ما ييجي */
+  if (window.Device) {
+    Device.onIp(function (ip) {
+      if (!S.joined) return;
+      if (S.isHost) {
+        var own = host.players.filter(function (p) { return p.pid === me.pid; })[0];
+        if (own) own.ip = ip;
+      } else {
+        Net.send(Net.topicBase() + '/a', { t: 'act', a: { t: 'hello', pid: me.pid, name: me.name, did: me.did, ip: ip } });
+      }
+    });
+  }
+
   /* ---------- دخول وخروج ---------- */
   async function create(gameId, name) {
     S.game = gameId; S.code = rid(6); S.isHost = true; S.joined = true;
     me.name = name;
     await Net.connect();
     await Net.openRoom(S.code, true, me.pid);
-    host.players = [{ pid: me.pid, name: name, ready: false, score: 0, connected: true, lastSeen: Date.now() }];
+    host.players = [{ pid: me.pid, name: name, ready: false, score: 0, connected: true, lastSeen: Date.now(), did: me.did, ip: (window.Device ? Device.ip() : '') }];
     host.state = { phase: 'lobby', settings: game().defaultSettings(), round: 0, remain: 0, data: {} };
     startPrune();
     startBeat();
@@ -459,6 +488,7 @@ window.Core = (function () {
   function renderLobby() {
     var g = game();
     if (!g) return;
+    if (window.Device) Device.paint();
     paintLobbyBtn();
     syncGameUI();
     var list = $('#lobby-players');
@@ -499,9 +529,31 @@ window.Core = (function () {
     }
   }
 
+  /* توتال السكور: بنسجل نقاط اللاعب صاحب الجهاز ده في دفتر الجهاز مع كل تحديث حالة.
+     المفتاح = كود الغرفة + اللعبة + رقم الجلسة، فاللعبة الجديدة بتبدأ جلسة جديدة لوحدها. */
+  function observeScore() {
+    if (!window.Device || !S.joined || !state || !state.players) return;
+    var ph = state.phase;
+    if (!ph || ph === 'lobby') return;
+    var mine = null;
+    for (var i = 0; i < state.players.length; i++) {
+      if (state.players[i].pid === me.pid) { mine = state.players[i]; break; }
+    }
+    if (!mine) return;
+    var gid = state.game || S.game;
+    Device.observe({
+      name: (mine.name || me.name || '').trim(),
+      gameId: gid,
+      runKey: (S.code || '') + '|' + gid + '|' + (state.run || 0),
+      pid: me.pid,
+      score: mine.score || 0
+    });
+  }
+
   function render() {
     if (lost) return;
     if (!S.joined) return;
+    observeScore();
     paintLobbyBtn();
     if (!state || state.phase === 'lobby') { showScreen('s-lobby'); renderLobby(); return; }
     var g = game();

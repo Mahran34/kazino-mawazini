@@ -140,6 +140,11 @@
       <div class="chips" id="game-chips"></div>
     </div>
     <ul class="players" id="lobby-players"></ul>
+    <details class="lobby-total" id="lobby-total" hidden>
+      <summary><span>توتال سكور الجهاز ده</span><b id="lobby-total-sum">٠ نقطة</b></summary>
+      <ul class="tot-rows" id="lobby-total-rows"></ul>
+      <p class="tot-meta" id="lobby-total-meta"></p>
+    </details>
     <div class="fields" id="settings-slot"></div>
     <button class="pill primary wide" id="btn-start"><span class="ic"><svg class="ico"><use href="#i-play"/></svg></span> <span class="lbl">ابدأ</span></button>
     <p class="sub wait" id="lobby-wait" hidden>مستنيين اللي عمل الغرفة يبدأ…</p>
@@ -461,10 +466,23 @@
     </div>
     <aside class="qz-side" id="qz-side">
       <div class="qz-side-h">
-        <span class="qz-side-t">سجل الغرفة</span>
+        <div class="side-tabs" role="tablist" aria-label="سجل الغرفة والتوتال">
+          <button class="side-tab is-on" id="tab-log" type="button" role="tab" aria-selected="true" aria-controls="qz-log">سجل الغرفة</button>
+          <button class="side-tab" id="tab-total" type="button" role="tab" aria-selected="false" aria-controls="tot-panel">توتال سكور</button>
+        </div>
         <span class="qz-side-c" id="qz-side-c"></span>
       </div>
       <ul class="qz-log" id="qz-log"></ul>
+      <div class="tot-panel" id="tot-panel" role="tabpanel" aria-labelledby="tab-total" hidden>
+        <div class="tot-head">
+          <span class="tot-lbl">مجموع نقاط الجهاز ده</span>
+          <b class="tot-grand" id="tot-grand">٠</b>
+        </div>
+        <ul class="tot-rows" id="tot-rows"></ul>
+        <p class="tot-skroo" id="tot-skroo" hidden></p>
+        <p class="tot-meta" id="tot-meta"></p>
+        <button class="tot-reset" id="tot-reset" type="button">صفّر التوتال</button>
+      </div>
     </aside>
   </section>
 
@@ -527,6 +545,7 @@
 
 <script src="vendor/mqtt.min.js"></script>
 <script src="js/net.js"></script>
+<script src="js/device.js"></script>
 <script src="js/core.js"></script>
 <script src="js/gasoos.js"></script>
 <script src="js/draw.js"></script>
