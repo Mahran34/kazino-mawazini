@@ -352,6 +352,7 @@
       <div class="bus-field"><span class="k">جماد</span><input class="input" data-cat="object" maxlength="24" autocomplete="off" placeholder="حاجة مش بتتحرك"></div>
       <div class="bus-field"><span class="k">بلاد</span><input class="input" data-cat="place" maxlength="24" autocomplete="off" placeholder="بلد أو مدينة"></div>
       <button class="pill primary wide" type="submit" id="bus-send">خلصت</button>
+      <p class="bus-need" id="bus-need" hidden></p>
       <p class="bus-legend">١٠ نقطة لو محدش كتبها · ٥ لو حد كتبها معاك · أسرع واحد +٥</p>
     </form>
     <p class="sub wait" id="bus-wait" hidden>—</p>
@@ -536,8 +537,8 @@
 
   <!-- ===== الغرفة اتقطعت ===== -->
   <section class="screen" id="s-dead">
-    <h2 class="title">الغرفة قفلت</h2>
-    <p class="sub">اللي عمل الغرفة خرج أو النت قطعه.</p>
+    <h2 class="title" id="dead-title">الغرفة قفلت</h2>
+    <p class="sub" id="dead-sub">اللي عمل الغرفة خرج أو النت قطعه.</p>
     <button class="pill primary wide" data-nav="landing">ارجع للرئيسية</button>
   </section>
 

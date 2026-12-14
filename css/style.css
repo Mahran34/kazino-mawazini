@@ -746,3 +746,8 @@ a{color:var(--accent)}
   #s-quiz .qz-side .tot-row{padding:9px 12px}
   #s-quiz .qz-side .tr-name,#s-quiz .qz-side .tr-pts{font-size:16px}
 }
+
+/* ===== شيل لاعب من الغرفة (صاحب الغرفة بس) ===== */
+.players li .kick{flex:0 0 auto;width:28px;height:28px;border-radius:50%;border:1px solid rgba(226,100,93,.4);background:rgba(226,100,93,.10);color:#e88f89;font-size:16px;font-weight:900;line-height:1;display:grid;place-items:center;padding:0}
+.players li .kick:hover{background:rgba(226,100,93,.22);color:#ffb3ad}
+.bus-need{font-size:12.5px;font-weight:700;color:#ffc56e;text-align:center;margin:2px 0 0}

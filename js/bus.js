@@ -389,6 +389,10 @@ window.Games.bus = (function () {
     if (msg.t !== 'answers') return;
     if (h.state.phase !== 'fill' && h.state.phase !== 'closing') return;
     if (secret.submitted[p.pid]) return;
+    /* مينفعش يقفل الجولة على الباقي قبل ما يجيب ٣ إجابات مقبولة · صاحب الغرفة مستثنى */
+    if (p.pid !== h.state.host && okCount(cleanAnswers(msg.a), h.state.data.letter) < MIN_TO_STOP) {
+      return;
+    }
     secret.answers[p.pid] = cleanAnswers(msg.a);
     secret.submitted[p.pid] = true;
     secret.at[p.pid] = Date.now();
@@ -420,6 +424,29 @@ window.Games.bus = (function () {
     return a;
   }
   function sigOf(a) { return CATS.map(function (c) { return a[c.k] || ''; }).join('\u0001'); }
+
+  /* أقل عدد إجابات مقبولة قبل ما اللاعب يقدر يقفل الجولة على الباقي */
+  var MIN_TO_STOP = 3;
+  function okCount(a, letter) {
+    var n = 0;
+    CATS.forEach(function (c) {
+      var v = (a || {})[c.k];
+      if (v && judge(v, c.k, letter).ok) n++;
+    });
+    return n;
+  }
+  function letterNow(letter) {
+    if (letter) return letter;
+    var el = $('#bus-letter');
+    var t = el ? el.textContent : '';
+    return t && t !== '\u2014' ? t : '';
+  }
+  function canStop(letter) {
+    if (Core.isHost()) return true;   /* صاحب الغرفة ليه يقفلها في أي وقت */
+    var f = $('#bus-form');
+    if (!f) return true;
+    return okCount(readForm(f), letterNow(letter)) >= MIN_TO_STOP;
+  }
 
   /* بنبعت اللي بيتكتب أول بأول عشان الوقت لو خلص أو حد تاني خلّص، المجموع يتحفظ */
   function sendDraft() {
@@ -491,6 +518,9 @@ window.Games.bus = (function () {
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       if (myDone) return;
+      var st0 = Core.getState();
+      var letter0 = st0 && st0.data ? st0.data.letter : null;
+      if (!canStop(letter0)) { paintGate(letter0); return; }
       var a = readForm(f);
       myDone = true;
       if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
@@ -500,10 +530,33 @@ window.Games.bus = (function () {
     f.addEventListener('input', function () {
       queueDraft();
       var st = Core.getState();
-      paintHints(st && st.data ? st.data.letter : null);
+      var letter1 = st && st.data ? st.data.letter : null;
+      paintHints(letter1);
+      paintGate(letter1);
     });
     f.addEventListener('change', function () { flushDraft(); });
     f.addEventListener('blur', function () { flushDraft(); }, true);
+  }
+
+  /* زرار «خلصت»: مقفول لحد ٣ إجابات مقبولة (صاحب الغرفة مستثنى) */
+  function paintGate(letter) {
+    var btn = $('#bus-send');
+    if (!btn) return;
+    var f = $('#bus-form');
+    if (!f) return;
+    var st = Core.getState();
+    var closing = st && st.phase === 'closing';
+    if (myDone || closing) { paintSent(); return; }
+    var have = okCount(readForm(f), letterNow(letter));
+    var ok = Core.isHost() || have >= MIN_TO_STOP;
+    btn.disabled = !ok;
+    btn.classList.toggle('is-locked', !ok);
+    btn.textContent = ok ? 'خلصت' : ('خلصت · فاضل ' + Core.ui.arNum(MIN_TO_STOP - have));
+    var note = $('#bus-need');
+    if (note) {
+      note.hidden = ok;
+      note.textContent = ok ? '' : ('لازم ' + Core.ui.arNum(MIN_TO_STOP) + ' إجابات مقبولة على الأقل عشان تقفل الجولة على الباقي');
+    }
   }
 
   function paintSent() {
@@ -553,6 +606,7 @@ window.Games.bus = (function () {
     var btn = $('#bus-send');
     btn.disabled = myDone || closing;
     btn.textContent = closing ? 'بنجمع الإجابات…' : (myDone ? 'تم' : 'خلصت');
+    if (!myDone && !closing) paintGate(d.letter);
     var wait = $('#bus-wait');
     wait.hidden = !(myDone || closing);
     wait.textContent = closing

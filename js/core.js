@@ -27,8 +27,11 @@ window.Core = (function () {
   var lost = false;
 
   var host = {
-    players: [], state: null, rev: 0, run: 0, timer: null, deadline: 0, remain: 0
+    players: [], state: null, rev: 0, run: 0, timer: null, deadline: 0, remain: 0,
+    blocked: {}, banned: {}
   };
+  /* اللي اتشال من الغرفة: رسائله بتترمي، واسمه مبيتقبلش تاني في نفس الغرفة */
+  function normName(n) { return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
 
   function game() { return window.Games[S.game]; }
 
@@ -76,6 +79,16 @@ window.Core = (function () {
     if (opts.points && typeof p.score === 'number' && p.score > 0) {
       var s = document.createElement('span'); s.className = 'badge pts'; s.textContent = p.score + ' نقطة';
       li.appendChild(s);
+    }
+    if (opts.kick && S.isHost && p.pid !== me.pid) {
+      var k = document.createElement('button');
+      k.type = 'button';
+      k.className = 'kick';
+      k.setAttribute('aria-label', 'شيل ' + p.name + ' من الغرفة');
+      k.title = 'شيل من الغرفة';
+      k.textContent = '×';
+      k.addEventListener('click', function (e) { e.stopPropagation(); askKick(p); });
+      li.appendChild(k);
     }
     return li;
   }
@@ -128,7 +141,7 @@ window.Core = (function () {
     host.lastPhase = nowPhase;
     var s = {
       game: S.game, phase: host.state.phase, host: me.pid, rev: host.rev, run: host.run,
-      players: host.players.map(function (p) {
+      players: host.players.filter(function (p) { return !p.kicked; }).map(function (p) {
         return { pid: p.pid, name: p.name, ready: !!p.ready, score: p.score || 0, connected: p.connected !== false };
       }),
       settings: host.state.settings, round: host.state.round,
@@ -163,9 +176,20 @@ window.Core = (function () {
   /* ---------- المضيف ---------- */
   function hostAction(msg) {
     if (!S.isHost) return;
+    /* أي رسالة من لاعب اتشال بتترمي، ومفيش أي تأثير على باقي اللاعبين */
+    if (msg.pid && host.blocked[msg.pid]) {
+      if (msg.t === 'hello') sendPrivate(msg.pid, { t: 'kicked', banned: true });
+      return;
+    }
     var p = host.players.filter(function (x) { return x.pid === msg.pid; })[0];
     if (msg.t === 'hello') {
       var gh = game();
+      /* الاسم اللي اتشال مبيتقبلش يرجع تاني في نفس الغرفة */
+      if (host.banned[normName(msg.name)]) {
+        host.blocked[msg.pid] = 1;
+        sendPrivate(msg.pid, { t: 'kicked', banned: true });
+        return;
+      }
       if (!p) {
         p = { pid: msg.pid, name: (msg.name || 'لاعب').slice(0, 14), ready: false, score: 0, connected: true, lastSeen: Date.now() };
         host.players.push(p);
@@ -193,6 +217,26 @@ window.Core = (function () {
     if (msg.t === 'lobby') { if (msg.pid === me.pid) toLobby(); return; }
     var g = game();
     if (g && g.onAction) g.onAction(host, msg, p);
+  }
+
+  /* شيل لاعب من الغرفة · صاحب الغرفة بس */
+  function kick(pid) {
+    if (!S.isHost || !pid || pid === me.pid) return;
+    var p = host.players.filter(function (x) { return x.pid === pid; })[0];
+    if (!p || p.kicked) return;
+    host.blocked[pid] = 1;
+    host.banned[normName(p.name)] = 1;
+    p.kicked = true;
+    p.connected = false;
+    p.ready = false;
+    sendPrivate(pid, { t: 'kicked' });
+    push();
+    render();
+  }
+  function askKick(p) {
+    if (!S.isHost || !p || p.pid === me.pid) return;
+    if (!window.confirm('تشيل «' + p.name + '» من الغرفة؟ مش هيقدر يرجع بنفس الاسم.')) return;
+    kick(p.pid);
   }
 
   function startTicker(totalMs, onEnd) {
@@ -301,6 +345,7 @@ window.Core = (function () {
     hostAction(m.a);
   });
   Net.on('private', function (m) {
+    if (m && m.p && m.p.t === 'kicked') { onKicked(); return; }
     var g = game();
     if (g && g.onPrivate) g.onPrivate(m.p);
   });
@@ -387,11 +432,30 @@ window.Core = (function () {
     if (history.replaceState) history.replaceState(null, '', location.pathname);
   }
 
+  function deadText(title, sub) {
+    var t = $('#dead-title'), s2 = $('#dead-sub');
+    if (t) t.textContent = title;
+    if (s2) s2.textContent = sub;
+  }
   function roomLost() {
     stopTicker();
     lost = true;
     state = null;
+    deadText('الغرفة قفلت', 'اللي عمل الغرفة خرج أو النت قطعه.');
     showScreen('s-dead');
+  }
+  /* صاحب الغرفة شال اللاعب: بنقفل عنده الغرفة ومبنبعتش أي حاجة تاني */
+  function onKicked() {
+    stopTicker(); stopHello(); stopBeat();
+    if (prune) { clearInterval(prune); prune = null; }
+    lost = true;
+    state = null;
+    S.joined = false;
+    $('#topbar').hidden = true;
+    $('#roomtag').hidden = true;
+    deadText('اتشلت من الغرفة', 'صاحب الغرفة شالك. متقدرش ترجع تاني بنفس الاسم في الغرفة دي.');
+    showScreen('s-dead');
+    try { if (history.replaceState) history.replaceState(null, '', location.pathname); } catch (e) {}
   }
 
   /* ---------- رسم ---------- */
@@ -494,7 +558,7 @@ window.Core = (function () {
     var list = $('#lobby-players');
     list.innerHTML = '';
     var players = S.isHost ? host.players : (state ? state.players : []);
-    players.forEach(function (p) { list.appendChild(playerRow(p, { host: true })); });
+    players.forEach(function (p) { list.appendChild(playerRow(p, { host: true, kick: true })); });
     var n = players.length;
     var canStart = n >= g.minPlayers;
     $('#lobby-code').textContent = S.code;
