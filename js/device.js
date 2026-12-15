@@ -1,14 +1,13 @@
-/* الجهاز: بصمة ثابتة للجهاز + الـIP + دفتر التوتال
+/* الجهاز: بصمة ثابتة للجهاز + دفتر التوتال
    الفكرة: كل متصفح بياخد «بصمة جهاز» ثابتة مرة واحدة وبتفضل مع تغيير الاسم،
-   وبنجمع عليها نقاط كل الأسماء اللي لعبت من نفس الجهاز. الـIP بيتسجل معاها للمراجعة بس،
-   مش هو المفتاح، لأن الـIP في مصر مشترك بين مئات المشتركين على شبكات الموبايل. */
+   وبنجمع عليها نقاط كل الأسماء اللي لعبت من نفس الجهاز. الدفتر كله محلي على الجهاز ده،
+   ومفيش أي حاجة منه بتتبعت لغيره ولا لأي خدمة برّه. */
 window.Device = (function () {
   'use strict';
 
   var LS_DID = 'kzm_did';
-  var LS_IP = 'kzm_ip_v1';
+  var LS_OLD_IP = 'kzm_ip_v1';     /* مفتاح قديم — بنمسحه ومش بنستخدمه */
   var LS_LEDGER = 'kzm_ledger_v1';
-  var IP_TTL = 6 * 3600 * 1000;
   var SKROO = 'skroo';            /* سكرو: الأقل هو اللي يكسب، فمش بيتجمع مع التوتال */
   var SEEN_MAX = 80;              /* أقصى عدد جلسات محفوظة لكل اسم */
   var AR_D = '٠١٢٣٤٥٦٧٨٩';
@@ -16,6 +15,7 @@ window.Device = (function () {
   function $(s) { return document.querySelector(s); }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
   function jget(k, dflt) {
     try { var v = JSON.parse(lsGet(k)); return v == null ? dflt : v; } catch (e) { return dflt; }
   }
@@ -34,62 +34,8 @@ window.Device = (function () {
     lsSet(LS_DID, did);
   }
 
-  /* ---------- الـIP ---------- */
-  var ipState = jget(LS_IP, null);
-  var ipWaiters = [];
-  var ipLoading = null;
-
-  function ip() { return (ipState && ipState.ip) ? ipState.ip : ''; }
-  function onIp(fn) {
-    if (ip()) { try { fn(ip()); } catch (e) {} return; }
-    ipWaiters.push(fn);
-  }
-  function getJson(url, ms) {
-    return new Promise(function (resolve, reject) {
-      var ctl = window.AbortController ? new AbortController() : null;
-      var timer = setTimeout(function () {
-        if (ctl) { try { ctl.abort(); } catch (e) {} }
-        reject(new Error('timeout'));
-      }, ms || 5000);
-      fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
-        .then(function (r) { return r.json(); })
-        .then(function (j) { clearTimeout(timer); resolve(j); },
-              function (e) { clearTimeout(timer); reject(e); });
-    });
-  }
-  var IP_SOURCES = [
-    { url: 'https://api.ipify.org?format=json', pick: function (j) { return j && j.ip; } },
-    { url: 'https://ipwho.is/', pick: function (j) { return j && j.success !== false ? j.ip : ''; } },
-    { url: 'https://ipinfo.io/json', pick: function (j) { return j && j.ip; } }
-  ];
-  function loadIp(force) {
-    if (!force && ip() && Date.now() - (ipState.at || 0) < IP_TTL) return Promise.resolve(ip());
-    if (ipLoading) return ipLoading;
-    var idx = 0;
-    function next() {
-      if (idx >= IP_SOURCES.length) return Promise.resolve('');
-      var src = IP_SOURCES[idx++];
-      return getJson(src.url, 5000).then(function (j) {
-        var v = src.pick(j);
-        if (v && /^[0-9a-fA-F:.]{3,45}$/.test(v)) {
-          ipState = { ip: v, at: Date.now() };
-          lsSet(LS_IP, JSON.stringify(ipState));
-          var L = load();
-          if (L.ip !== v) { L.ip = v; L.ipAt = ipState.at; save(L); }
-          var ws = ipWaiters; ipWaiters = [];
-          ws.forEach(function (fn) { try { fn(v); } catch (e) {} });
-          paint();
-          return v;
-        }
-        return next();
-      }, next);
-    }
-    ipLoading = next().then(function (v) { ipLoading = null; return v; });
-    return ipLoading;
-  }
-
   /* ---------- دفتر التوتال ---------- */
-  function blank() { return { v: 1, did: did, ip: '', ipAt: 0, names: {} }; }
+  function blank() { return { v: 1, did: did, names: {} }; }
   function load() {
     var L = jget(LS_LEDGER, null);
     if (!L || L.v !== 1 || !L.names) L = blank();
@@ -97,6 +43,25 @@ window.Device = (function () {
     return L;
   }
   function save(L) { lsSet(LS_LEDGER, JSON.stringify(L)); }
+
+  /* نسخة قديمة كانت بتخزّن الـIP (المفتاح kzm_ip_v1 + حقول ip جوه الدفتر).
+     بنمسحها كلها أول ما الصفحة تفتح. */
+  function purgeOldIp() {
+    var had = lsGet(LS_OLD_IP) != null;
+    lsDel(LS_OLD_IP);
+    var L = jget(LS_LEDGER, null);
+    if (!L || typeof L !== 'object') return;
+    var dirty = false;
+    if (has(L, 'ip')) { delete L.ip; dirty = true; }
+    if (has(L, 'ipAt')) { delete L.ipAt; dirty = true; }
+    if (L.names && typeof L.names === 'object') {
+      for (var n in L.names) {
+        if (!has(L.names, n) || !L.names[n] || typeof L.names[n] !== 'object') continue;
+        if (has(L.names[n], 'ip')) { delete L.names[n].ip; dirty = true; }
+      }
+    }
+    if (dirty || had) { try { lsSet(LS_LEDGER, JSON.stringify(L)); } catch (e) {} }
+  }
 
   function gameTotal(g) {
     var t = g.base || 0;
@@ -116,7 +81,7 @@ window.Device = (function () {
     return {
       name: name, total: total, per: per,
       skroo: per[SKROO] || 0, hasSkroo: !!nm.g[SKROO],
-      runs: nm.runs || 0, last: nm.last || 0, ip: nm.ip || ''
+      runs: nm.runs || 0, last: nm.last || 0
     };
   }
   function rows() {
@@ -146,9 +111,8 @@ window.Device = (function () {
     var L = load();
     var now = Date.now();
     var nm = has(L.names, o.name) ? L.names[o.name] : null;
-    if (!nm) nm = L.names[o.name] = { g: {}, seen: {}, first: now, last: now, runs: 0, ip: L.ip || '' };
+    if (!nm) nm = L.names[o.name] = { g: {}, seen: {}, first: now, last: now, runs: 0 };
     nm.last = now;
-    if (L.ip) nm.ip = L.ip;
     var g = nm.g[o.gameId];
     if (!g) g = nm.g[o.gameId] = { base: 0, live: {}, runs: 0 };
     var changed = false;
@@ -247,10 +211,9 @@ window.Device = (function () {
     var metaEl = $('#tot-meta');
     if (metaEl) {
       var bits = [];
-      if (ip()) bits.push('IP: ' + ip());
-      bits.push('بصمة الجهاز: ' + did);
       if (list.length) bits.push(list.length === 1 ? 'اسم واحد' : ar(list.length) + ' أسماء');
       metaEl.textContent = bits.join(' · ');
+      metaEl.hidden = !bits.length;
     }
 
     /* سطر اللوبي · بيبان في كل الألعاب */
@@ -265,7 +228,7 @@ window.Device = (function () {
         var lr = $('#lobby-total-rows');
         if (lr) { lr.innerHTML = rowsHTML(list); fillNames(lr, list); }
         var lm = $('#lobby-total-meta');
-        if (lm) lm.textContent = (ip() ? 'IP: ' + ip() + ' · ' : '') + 'بصمة الجهاز: ' + did;
+        if (lm) { lm.textContent = ''; lm.hidden = true; }
       }
     }
   }
@@ -286,6 +249,7 @@ window.Device = (function () {
   }
 
   function init() {
+    purgeOldIp();
     var logBtn = $('#tab-log'), totBtn = $('#tab-total');
     if (logBtn) logBtn.addEventListener('click', function () { setTab('log'); });
     if (totBtn) totBtn.addEventListener('click', function () { setTab('total'); });
@@ -298,7 +262,6 @@ window.Device = (function () {
       paint();
     });
     paint();
-    loadIp();
   }
 
   if (document.readyState === 'loading') {
@@ -309,9 +272,6 @@ window.Device = (function () {
 
   return {
     did: did,
-    ip: ip,
-    onIp: onIp,
-    loadIp: loadIp,
     observe: observe,
     onChange: onChange,
     rows: rows,

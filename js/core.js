@@ -15,9 +15,7 @@ window.Core = (function () {
 
   var me = {
     pid: (function () { try { return sessionStorage.getItem('kzm_pid') || rid(8); } catch (e) { return rid(8); } })(),
-    name: (function () { try { return localStorage.getItem('kzm_name') || ''; } catch (e) { return ''; } })(),
-    /* بصمة الجهاز: ثابتة في المتصفح حتى لو الاسم اتغير · التوتال بيتجمع عليها */
-    did: (window.Device && window.Device.did) || ''
+    name: (function () { try { return localStorage.getItem('kzm_name') || ''; } catch (e) { return ''; } })()
   };
   try { sessionStorage.setItem('kzm_pid', me.pid); } catch (e) {}
 
@@ -197,9 +195,6 @@ window.Core = (function () {
         p.name = (msg.name || p.name).slice(0, 14);
         p.connected = true;
       }
-      /* بصمة الجهاز والـIP: بيتسجلوا عند صاحب الغرفة للمراجعة، ومش بيتوزعوا على باقي اللاعبين */
-      if (msg.did) p.did = String(msg.did).slice(0, 40);
-      if (msg.ip) p.ip = String(msg.ip).slice(0, 45);
       p.lastSeen = Date.now();
       sendPrivate(msg.pid, { t: 'you', pid: msg.pid, game: S.game, code: S.code });
       /* بنبعت تاني أي حاجة خاصة اللاعب محتاجها (كلمة الرسم، كارت الكلمة المخفية، الدور...)
@@ -273,7 +268,7 @@ window.Core = (function () {
   function startHello() {
     stopHello();
     var send = function () {
-      Net.send(Net.topicBase() + '/a', { t: 'act', a: { t: 'hello', pid: me.pid, name: me.name, did: me.did, ip: (window.Device ? Device.ip() : '') } });
+      Net.send(Net.topicBase() + '/a', { t: 'act', a: { t: 'hello', pid: me.pid, name: me.name } });
     };
     send();
     hello = setInterval(send, 2000);
@@ -356,26 +351,13 @@ window.Core = (function () {
     if (S.isHost) push();
   });
 
-  /* الـIP بيوصل بعد ثانية تقريبًا: بنبعته لصاحب الغرفة أول ما ييجي */
-  if (window.Device) {
-    Device.onIp(function (ip) {
-      if (!S.joined) return;
-      if (S.isHost) {
-        var own = host.players.filter(function (p) { return p.pid === me.pid; })[0];
-        if (own) own.ip = ip;
-      } else {
-        Net.send(Net.topicBase() + '/a', { t: 'act', a: { t: 'hello', pid: me.pid, name: me.name, did: me.did, ip: ip } });
-      }
-    });
-  }
-
   /* ---------- دخول وخروج ---------- */
   async function create(gameId, name) {
     S.game = gameId; S.code = rid(6); S.isHost = true; S.joined = true;
     me.name = name;
     await Net.connect();
     await Net.openRoom(S.code, true, me.pid);
-    host.players = [{ pid: me.pid, name: name, ready: false, score: 0, connected: true, lastSeen: Date.now(), did: me.did, ip: (window.Device ? Device.ip() : '') }];
+    host.players = [{ pid: me.pid, name: name, ready: false, score: 0, connected: true, lastSeen: Date.now() }];
     host.state = { phase: 'lobby', settings: game().defaultSettings(), round: 0, remain: 0, data: {} };
     startPrune();
     startBeat();
