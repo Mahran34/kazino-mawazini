@@ -48,7 +48,7 @@ window.Games.shayeb = (function () {
   }
 
   /* ---------- الحالة السرية (عند صاحب الغرفة بس) ---------- */
-  var secret = { hands: {}, shayeb: null, order: [], starterPid: null, turnAt: 0, roundKey: '', drawnSeq: 0 };
+  var secret = { hands: {}, shayeb: null, order: [], starterPid: null, turnAt: 0, roundKey: '', drawnSeq: 0, endedRound: 0 };
 
   /* ---------- الإعدادات ---------- */
   function defaultSettings() { return { rounds: 5, shayeb: 'hK', shuffle: false, secs: 10 }; }
@@ -198,6 +198,7 @@ window.Games.shayeb = (function () {
   function startGame(h) {
     h.players.forEach(function (p) { p.score = 0; p.ready = false; });
     secret.starterPid = null;
+    secret.endedRound = 0;
     h.state.round = 0;
     startRound(h);
   }
@@ -373,6 +374,9 @@ window.Games.shayeb = (function () {
   }
 
   function endRound(h) {
+    /* الجولة بتتحسب مرة واحدة بس مهما اتنادت */
+    if (secret.endedRound === h.state.round) return;
+    secret.endedRound = h.state.round;
     Core.stopTicker();
     var finished = h.state.data.finished.slice();
     var survivor = null;
