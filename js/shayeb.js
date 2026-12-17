@@ -206,9 +206,12 @@ window.Games.shayeb = (function () {
     Core.stopTicker();
     var live = livePlayers(h);
     if (live.length < 2) {
-      h.state.phase = 'gameend';
-      h.state.data = { results: [], winners: topWinners(h), note: 'مفيش لاعبين كفاية نكمل' };
+      /* مش بننهي اللعبة: بنرجع اللوبي بالسكور زي ما هو، وأول ما حد يرجع نكمل */
+      h.state.phase = 'lobby';
+      h.state.data = {};
+      h.state.remain = 0;
       Core.push();
+      Core.ui.toast('محتاجين لاعبين تانيين نكمل · الغرفة والسكور زي ما هما', 5200);
       return;
     }
     h.state.round = (h.state.round || 0) + 1;
@@ -889,7 +892,7 @@ window.Games.shayeb = (function () {
       sh.appendChild(cardEl(d.shayeb));
       var lbl = document.createElement('span');
       lbl.className = 'sy-shayeb-txt';
-      lbl.textContent = 'الشايب كان ' + cardName(d.shayeb);
+      lbl.textContent = 'الشايب كان ' + cardText(d.shayeb) + ' · ' + rankName(d.shayeb.r) + ' ' + SUITS[d.shayeb.s].name;
       sh.appendChild(lbl);
       pop($('#sy-shayeb-card .sy-card'));
     } else sh.hidden = true;
