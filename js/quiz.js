@@ -3004,6 +3004,11 @@ window.Games.quiz = (function () {
       if (st) st.textContent = buzzName + ' دق الجرس وبيجاوب… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';
       var lf = $('#qz-left');
       if (lf) lf.textContent = Math.ceil((state.remain || 0) / 1000) + ' ث';
+      /* إصلاح ذاتي: إحنا اللي بجاوبين والخانة مقفولة (حالة ضاعت في الشبكة أو رندر ما كمّلش) */
+      if (d.buzzBy === Core.me.pid) {
+        var ii = $('#qz-in');
+        if (ii && ii.disabled) { try { Core.render(); } catch (e) {} }
+      }
     } else if (state.phase === 'judged') {
       var st2 = $('#qz-status');
       if (st2) st2.textContent = 'مستنيين حكم صاحب الغرفة… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';

@@ -325,7 +325,8 @@ window.Core = (function () {
         toast('اللعبة اتغيرت لـ' + window.Games[state.game].title, 2600);
       }
       if (state.players && state.players.some(function (p) { return p.pid === me.pid; })) stopHello();
-      render();
+      /* رندر واقف في نص الطريق ما يعلّقش الشاشة كلها · الشاشة بتتصلح في التيك اللي بعدها */
+      try { render(); } catch (e) {}
     } else if (m.t === 'event') {
       if (m.e && m.e.t === 'closed') { roomLost(); return; }
       var g = game();
