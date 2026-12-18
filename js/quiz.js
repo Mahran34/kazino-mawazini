@@ -2315,18 +2315,11 @@ window.Games.quiz = (function () {
     d.autoOk = matchAnswer(secret.card, d.answerText) ? 1 : 0;
     d.result = null;
     log(h, nameOf(h, pid) + ': «' + d.answerText + '» · مستنيين حكم صاحب الغرفة');
+    /* الحكم بيد صاحب الغرفة ومفيش وقت · الإجابة تفضل معلّقة لحد ما يحكم أو يقفل السؤال */
+    Core.stopTicker();
+    h.state.remain = 0;
     h.state.phase = 'judged';
     Core.push();
-    /* لو صاحب الغرفة ما حكمش في ٢٥ ثانية، اللعبة تحكم باقتراحها عشان الدور ما يعلّقش */
-    Core.startTicker(25000, function () { autoJudge(h); });
-  }
-
-  /* الحكم التلقائي: بس لو صاحب الغرفة ساب المهلة كلها */
-  function autoJudge(h) {
-    var d = h.state.data;
-    if (h.state.phase !== 'judged') return;
-    log(h, 'صاحب الغرفة ما حكمش · اللعبة حكمت');
-    if (d.autoOk) markRight(h); else markWrong(h);
   }
 
   function markRight(h) {
@@ -2377,7 +2370,8 @@ window.Games.quiz = (function () {
     d.answer = cardAnswer(secret.card);
     var others = playerList(h).filter(function (x) { return x.pid !== h.state.host; });
     var allSkip = others.length > 0 && others.every(function (x) { return (d.skipped || []).indexOf(x.pid) >= 0; });
-    log(h, (allSkip ? 'الكل سكيب' : 'محدش جاوب') + ' · الإجابة: ' + d.answer);
+    var hadAnswer = !!(d.answerText && d.answerText !== '—');
+    log(h, (hadAnswer ? 'صاحب الغرفة قفل السؤال من غير حكم · ' + (d.answerText || '') : (allSkip ? 'الكل سكيب' : 'محدش جاوب')) + ' · الإجابة: ' + d.answer);
     h.state.phase = 'revealed';
     Core.push();
     scheduleNext(h);
@@ -2918,7 +2912,7 @@ window.Games.quiz = (function () {
       : locked ? 'خدت غلط في السؤال ده · دق الجرس لو عايز تجرب تاني'
       : (d.cat === 'كلمات معكوسة' ? 'اقرا الكلمة المقلوبة ودوس الجرس' : 'اقرا السؤال ودوس الجرس أول ما تعرف');
     else if (state.phase === 'buzz') st.textContent = buzzName + ' دق الجرس وبيجاوب… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';
-    else if (state.phase === 'judged') st.textContent = (buzzName || 'اللاعب') + ' جاوب: «' + (d.answerText || '—') + '» · الحكم بيحكم';
+    else if (state.phase === 'judged') st.textContent = (buzzName || 'اللاعب') + ' جاوب: «' + (d.answerText || '—') + '» · مستنيين حكم صاحب الغرفة (مفيش وقت)';
     else if (state.phase === 'revealed') st.textContent = d.result === 'right' ? 'إجابة صح! الإجابة: ' + d.answer : (d.result === 'wrong' ? 'غلط −١ · الإجابة: ' + d.answer : 'الإجابة: ' + d.answer);
 
     /* زرار «السؤال اللي بعده» · صاحب الغرفة بس */
@@ -3017,7 +3011,7 @@ window.Games.quiz = (function () {
       }
     } else if (state.phase === 'judged') {
       var st2 = $('#qz-status');
-      if (st2) st2.textContent = 'مستنيين حكم صاحب الغرفة… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';
+      if (st2) st2.textContent = 'مستنيين حكم صاحب الغرفة · مفيش وقت';
     }
   }
 
