@@ -1908,7 +1908,7 @@ window.Games.quiz = (function () {
     if (sa.length >= 4 && sb.length >= 4 && lev(sa, sb) <= 1) return true;
     return false;
   }
-  var bound = false, myBuzzN = -1, answerSent = false;
+  var bound = false, myBuzzN = -1, myBuzzKey = '', answerSent = false;
 
   /* ---------- صوت (Web Audio، من غير أي ملفات) ---------- */
   var AC = null, muted = false, sfxPlays = 0;
@@ -2853,7 +2853,16 @@ window.Games.quiz = (function () {
     if (iAmBuzz) {
       var secsLeft = Math.ceil((state.remain || ((state.settings && state.settings.answerSecs) || 15) * 1000) / 1000);
       inp.placeholder = 'اكتب إجابتك هنا · ' + secsLeft + ' ث';
-      if (myBuzzN !== (d.buzzN || 0)) { myBuzzN = d.buzzN || 0; answerSent = false; inp.value = ''; $('#qz-send').disabled = false; }
+      /* مفتاح الدق = رقم السؤال + رقم الدق · buzzN بيرجع صفر مع كل سؤال،
+         فالمقارنة بالرقم لوحده كانت بتسيب answerSent مقفول من سؤال قديم وتمنع الإرسال */
+      var buzzKey = (d.turn || 0) + ':' + (d.buzzN || 0);
+      if (myBuzzKey !== buzzKey) {
+        myBuzzKey = buzzKey;
+        myBuzzN = d.buzzN || 0;
+        answerSent = false;
+        inp.value = '';
+        $('#qz-send').disabled = false;
+      }
       $('#qz-left').textContent = secsLeft + ' ث';
       $('#qz-send').disabled = answerSent;
       /* بنطلب حالة كل ٤ ثواني وقت الإجابة: لو رسالة حالة ضاعت، الشاشة تتصلح لوحدها */
@@ -2870,6 +2879,8 @@ window.Games.quiz = (function () {
         try { i.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
       }, 80);
     } else {
+      /* مش دورنا في الإجابة · مفيش حاجة في الطريق، نفتح الإرسال للدق الجاي */
+      answerSent = false;
       inp.placeholder = skipped ? 'سكبت السؤال ده · دوس الجرس لو عايز ترجع'
         : locked ? 'خدت غلط في السؤال ده · دق الجرس لو عايز تجرب تاني'
         : (state.phase === 'buzz' ? 'حد تاني بيدق الجرس وبيجاوب…' : 'لو عرفت الإجابة دوس الجرس، وبعدها اكتب هنا');
