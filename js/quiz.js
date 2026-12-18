@@ -2480,6 +2480,12 @@ window.Games.quiz = (function () {
     if (bell) bell.addEventListener('click', function () {
       if (bell.disabled) return;
       bell.disabled = true;
+      /* كل دقة جرس بتبدأ إجابة نضيفة: الخانة تتفرّغ والحارس يتصفّر */
+      answerSent = false;
+      var bi = $('#qz-in');
+      if (bi) bi.value = '';
+      var bs2 = $('#qz-send');
+      if (bs2) bs2.disabled = false;
       Core.act({ t: 'buzz' });
       setTimeout(function () { bell.disabled = false; }, 1200);
     });
