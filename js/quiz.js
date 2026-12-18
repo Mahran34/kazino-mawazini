@@ -2282,42 +2282,51 @@ window.Games.quiz = (function () {
     Core.startTicker(ms, function () { markWrong(h, true); });
   }
 
+  /* إرسال إجابة اللاعب · لو الرسالة ضاعت في الشبكة بنفتح الخانة تاني بدل ما يقفل عليه */
+  function submitAnswer() {
+    var inp = $('#qz-in');
+    if (!inp || inp.disabled) return;
+    if (answerSent) return;
+    var v = (inp.value || '').trim();
+    if (!v) return;
+    answerSent = true;
+    var send = $('#qz-send');
+    if (send) send.disabled = true;
+    Core.act({ t: 'answer', text: v });
+    clearTimeout(secret.guard);
+    secret.guard = setTimeout(function () {
+      if (state && state.phase === 'buzz' && state.data && state.data.buzzBy === me.pid) {
+        answerSent = false;
+        if (send) send.disabled = false;
+        if (inp) { inp.disabled = false; try { inp.focus(); } catch (e) {} }
+        var st = $('#qz-status');
+        if (st) st.textContent = 'الإجابة ما وصلتش · دوس «ابعت» أو إنتر تاني';
+      }
+    }, 2500);
+  }
+
   function sendAnswer(h, pid, text) {
     var d = h.state.data;
     if (h.state.phase !== 'buzz' || d.buzzBy !== pid) return;
     if (d.buzzTurn && d.buzzTurn !== d.turn) return;   /* السؤال اتغير · متحكمش على بطاقة تانية */
     Core.stopTicker();
     d.answerText = String(text || '').slice(0, 60).trim() || '—';
-    var p = h.players.filter(function (x) { return x.pid === pid; })[0];
-    var key = cardAnswer(secret.card);
-    if (matchAnswer(secret.card, d.answerText)) {
-      if (p) p.score = (p.score || 0) + 1;
-      d.result = 'right';
-      d.answer = key;
-      log(h, nameOf(h, pid) + ': «' + d.answerText + '» صح +1');
-      h.state.phase = 'revealed';
-      Core.push();
-      scheduleNext(h);
-      return;
-    }
-    if (p) p.score = (p.score || 0) - 1;
-    d.locked = (d.locked || []).concat([pid]);
-    d.result = 'wrong';
-    log(h, nameOf(h, pid) + ': «' + d.answerText + '» غلط −1');
-    d.buzzBy = null;
-    d.answerText = '';
-    h.state.phase = 'read';
+    /* الحكم لصاحب الغرفة: اللعبة بتقترح بس، ومفيش نقط بتتحرك غير لما هو يحكم */
+    d.autoOk = matchAnswer(secret.card, d.answerText) ? 1 : 0;
+    d.result = null;
+    log(h, nameOf(h, pid) + ': «' + d.answerText + '» · مستنيين حكم صاحب الغرفة');
+    h.state.phase = 'judged';
     Core.push();
-    if (secret.card && d.shown < tokens(secret.card).length) {
-      clearReveal();
-      secret.timer = setInterval(function () { revealStep(h); }, 700);
-    } else {
-      clearIdle();
-      secret.idle = setTimeout(function () {
-        secret.idle = null;
-        if (h.state.phase === 'read' && !d.buzzBy) closeCard(h);
-      }, 10000);
-    }
+    /* لو صاحب الغرفة ما حكمش في ٢٥ ثانية، اللعبة تحكم باقتراحها عشان الدور ما يعلّقش */
+    Core.startTicker(25000, function () { autoJudge(h); });
+  }
+
+  /* الحكم التلقائي: بس لو صاحب الغرفة ساب المهلة كلها */
+  function autoJudge(h) {
+    var d = h.state.data;
+    if (h.state.phase !== 'judged') return;
+    log(h, 'صاحب الغرفة ما حكمش · اللعبة حكمت');
+    if (d.autoOk) markRight(h); else markWrong(h);
   }
 
   function markRight(h) {
@@ -2328,9 +2337,12 @@ window.Games.quiz = (function () {
     if (p) p.score = (p.score || 0) + 1;
     d.result = 'right';
     d.answer = cardAnswer(secret.card);
-    log(h, nameOf(h, d.buzzBy) + ': صح +١');
+    log(h, nameOf(h, d.buzzBy) + ': «' + (d.answerText || '') + '» صح +١');
+    d.buzzBy = null;
+    d.answerText = '';
     h.state.phase = 'revealed';
     Core.push();
+    scheduleNext(h);
   }
 
   function markWrong(h, timedOut) {
@@ -2442,6 +2454,18 @@ window.Games.quiz = (function () {
       else { secret.offLevel = (secret.offLevel || 0) + 1; startOffside(h); }
       return;
     }
+    if (msg.t === 'judge' || msg.t === 'right' || msg.t === 'wrong') {
+      if (p.pid !== h.state.host) return;
+      if (h.state.phase !== 'judged') return;
+      if (msg.t === 'right' || (msg.t === 'judge' && msg.ok)) markRight(h);
+      else markWrong(h);
+      return;
+    }
+    if (msg.t === 'close') {
+      if (p.pid !== h.state.host) return;
+      if (h.state.phase === 'read' || h.state.phase === 'buzz' || h.state.phase === 'judged') closeCard(h);
+      return;
+    }
     if (msg.t === 'buzz') { buzz(h, p.pid); return; }
     if (msg.t === 'answer') { sendAnswer(h, p.pid, msg.text); return; }
     if (msg.t === 'bus') { busAnswer(h, p.pid, msg.a); return; }
@@ -2468,14 +2492,11 @@ window.Games.quiz = (function () {
       Core.act({ t: 'skip' });
     });
     var form = $('#qz-form');
-    if (form) form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      if (answerSent) return;
-      var v = ($('#qz-in').value || '').trim();
-      if (!v) return;
-      answerSent = true;
-      $('#qz-send').disabled = true;
-      Core.act({ t: 'answer', text: v });
+    if (form) form.addEventListener('submit', function (e) { e.preventDefault(); submitAnswer(); });
+    /* إنتر من جوه الخانة نفسها · مش معتمدين على زرار الإرسال (لو الزرار مقفول، الفورم مش بيتبعت) */
+    var qin = $('#qz-in');
+    if (qin) qin.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); submitAnswer(); }
     });
     bindUnlock(); paintMute();
     var bs = $('#qbus-send');
@@ -2756,7 +2777,7 @@ window.Games.quiz = (function () {
     if (dz) dz.hidden = !isDeuce(state.players);
     $('#qz-cat').textContent = d.cat || '—';
     $('#qz-cat').className = 'pill-mini qz-cat cat-' + (d.cat === 'كورة' ? 'ball' : d.cat === 'ممثلين' ? 'act' : d.cat === 'كلمات معكوسة' ? 'rev' : 'gen');
-    $('#qz-judge').textContent = 'اللعبة هي الحكم';
+    $('#qz-judge').textContent = 'الحكم: صاحب الغرفة';
 
     var q = $('#qz-q');
     var text = d.text || '';
@@ -2835,6 +2856,13 @@ window.Games.quiz = (function () {
       if (myBuzzN !== (d.buzzN || 0)) { myBuzzN = d.buzzN || 0; answerSent = false; inp.value = ''; $('#qz-send').disabled = false; }
       $('#qz-left').textContent = secsLeft + ' ث';
       $('#qz-send').disabled = answerSent;
+      /* بنطلب حالة كل ٤ ثواني وقت الإجابة: لو رسالة حالة ضاعت، الشاشة تتصلح لوحدها */
+      if (!secret.pinger) {
+        secret.pinger = setInterval(function () {
+          if (state && state.phase === 'buzz' && state.data && state.data.buzzBy === me.pid) Core.act({ t: 'ping' });
+          else { clearInterval(secret.pinger); secret.pinger = null; }
+        }, 4000);
+      }
       setTimeout(function () {
         var i = $('#qz-in');
         if (!i) return;
@@ -2849,18 +2877,21 @@ window.Games.quiz = (function () {
       $('#qz-left').textContent = '';
     }
 
-    /* لوحة الحكم */
+    /* لوحة الحكم · بتظهر لصاحب الغرفة بس لما حد يجاوب */
     var jb = $('#qz-judgebox');
-    jb.hidden = true;
-    if (false) {
-      $('#qz-jq').textContent = secret.card ? cardQuestion(secret.card) : '—';
-      $('#qz-ja').textContent = secret.card ? cardAnswer(secret.card) : '—';
-      $('#qz-open').hidden = state.phase !== 'ask';
-      $('#qz-ok').hidden = state.phase !== 'judged';
-      $('#qz-no').hidden = state.phase !== 'judged';
-      $('#qz-close').hidden = !(state.phase === 'read' || state.phase === 'buzz' || state.phase === 'judged');
-      $('#qz-next').hidden = state.phase !== 'revealed';
-      $('#qz-next').textContent = (d.turn || 0) >= (d.total || 0) ? 'النتيجة النهائية' : 'السؤال اللي بعده';
+    if (jb) {
+      var showJudge = amHost && state.phase === 'judged';
+      jb.hidden = !showJudge;
+      if (showJudge) {
+        $('#qz-jq').textContent = secret.card ? cardQuestion(secret.card) : (d.text || '—');
+        $('#qz-ja').textContent = 'إجابته: «' + (d.answerText || '—') + '» · الصح: '
+          + (secret.card ? cardAnswer(secret.card) : '—')
+          + (d.autoOk ? ' · اللعبة شايفاها صح' : ' · اللعبة شايفاها غلط');
+        $('#qz-open').hidden = true;
+        $('#qz-ok').hidden = false;
+        $('#qz-no').hidden = false;
+        $('#qz-close').hidden = false;
+      }
     }
 
     /* سطر الحالة */
@@ -2962,15 +2993,18 @@ window.Games.quiz = (function () {
       if (st) st.textContent = buzzName + ' دق الجرس وبيجاوب… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';
       var lf = $('#qz-left');
       if (lf) lf.textContent = Math.ceil((state.remain || 0) / 1000) + ' ث';
+    } else if (state.phase === 'judged') {
+      var st2 = $('#qz-status');
+      if (st2) st2.textContent = 'مستنيين حكم صاحب الغرفة… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';
     }
   }
 
   function rulesHTML() {
     return '<ol>' +
-      '<li>مفيش حكم · <b>اللعبة هي اللي بتقرا السؤال وبتصحح</b>، وإنتوا بتلعبوا.</li>' +
+      '<li><b>صاحب الغرفة هو الحكم</b> · اللعبة بتقرا السؤال وبتقترح صح ولا غلط، وهو اللي بيأكد.</li>' +
       '<li>السؤال بيظهر على شاشات الكل <b>كلمة كلمة</b>، من أول كلمة.</li>' +
       '<li>أول ما تعرف الإجابة <b>دوس الجرس</b> · لو دقيت بدري جاوب على الجزء اللي ظهر بس.</li>' +
-      '<li>اللي دق بيكتب إجابته في <b>١٥ ثانية</b> واللعبة بتحكم لوحدها: صح = <b>+1</b> والسؤال يخلص، غلط = <b>−1</b> والسؤال بيكمل والكل يقدر يدق تاني — حتى اللي رد غلط أو الوقت خلص معاه، طول ما السؤال مفتوح.</li>' +
+      '<li>اللي دق بيكتب إجابته في <b>١٥ ثانية</b>، وبعدها <b>صاحب الغرفة</b> هو اللي بيقول صح ولا غلط (اللعبة بتقترح بس). صح = <b>+1</b> والسؤال يخلص، غلط = <b>−1</b> والسؤال بيكمل والكل يقدر يدق تاني — حتى اللي رد غلط أو الوقت خلص معاه، طول ما السؤال مفتوح.</li>' +
       '<li>لو الوقت خلص من غير إجابة = <b>−1</b> · ولو السؤال خلص ومحدش دق، بيتكشف وبعدها السؤال اللي بعده لوحده.</li>' +
       '<li>الإجابة بتتقبل لو هي نفس الكلمة أو جواها (مش لازم تكتب الجملة كاملة) · والأرقام بالمصري والعادي زي بعض.</li>' +
       '<li>في قسم <b>كلمات معكوسة</b> الكلمة مقلوبة، وإنت تكتب الكلمة الأصلية.</li>' +

@@ -206,7 +206,7 @@ window.Core = (function () {
     if (!p) return;
     p.lastSeen = Date.now();
     p.connected = true;
-    if (msg.t === 'ping') return;
+    if (msg.t === 'ping') { push(); return; }   /* اللاعب بيطلب حالة · بنبعتهاله عشان شاشته ما تعلّقش على حالة قديمة */
     if (msg.t === 'bye') { p.connected = false; push(); return; }
     if (msg.t === 'setgame') { if (msg.pid === me.pid) setGame(msg.game); return; }
     if (msg.t === 'lobby') { if (msg.pid === me.pid) toLobby(); return; }
