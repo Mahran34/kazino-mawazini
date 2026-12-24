@@ -820,7 +820,7 @@ a{color:var(--accent)}
 .sy-fan{display:flex;align-items:center;direction:ltr}
 .sy-back.mini{--cw:21px;border-width:1px;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,.45)}
 .sy-back.mini::after{inset:30%;border-radius:2px}
-.sy-cnt{font-size:11px;color:#cfe9dc;font-weight:800}
+.sy-cnt{font-size:11px;color:#cfe9dc;font-weight:800;background:rgba(0,0,0,.35);border-radius:999px;padding:1px 7px}
 .sy-out{font-size:11px;color:#8ef0a8;font-weight:800}
 .sy-take{font-size:10.5px;color:#8ef0a8;font-weight:800;text-align:center}
 
@@ -841,7 +841,7 @@ a{color:var(--accent)}
 
 .sy-me{background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:8px 10px}
 .sy-me-head{display:flex;align-items:center;gap:8px;font-size:13px;color:#eaf4ee;margin-bottom:8px}
-.sy-my-cards{margin-inline-start:auto;color:#ffd98a;font-weight:800;font-size:12px}
+.sy-my-cards{margin-inline-start:auto;color:#ffd98a;font-weight:800;font-size:12.5px;background:rgba(255,217,138,.12);border:1px solid rgba(255,217,138,.35);border-radius:999px;padding:2px 9px}
 .sy-hand{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;min-height:68px;align-items:center}
 .sy-hand .sy-card{--cw:48px;transition:transform .14s ease,box-shadow .14s ease}
 .sy-hand .sy-card:hover{transform:translateY(-4px);box-shadow:0 10px 18px rgba(0,0,0,.55)}

@@ -1096,8 +1096,16 @@ window.Games.shayeb = (function () {
       el.textContent = Core.ui.arNum(s);
       el.classList.toggle('urgent', s <= 3);
     }
-    /* اللاعب اللي قفل الصفحة: التايمر العادي هو اللي بيسحب عنه، مش سحب سريع،
-       عشان الجولة ما تخلصش لوحدها قبل ما حد يلعب */
+    /* اللاعب اللي فصل: بنعدّي دوره لوحده بعد ٤ ثواني (مش فورًا) عشان الجولة ما تقفش،
+       لكن ببطء كفاية إن اللعب يبان لو حد رجع */
+    if (!Core.isHost()) return;
+    var d = state.data || {};
+    if (!d.turn || d.lay) return;
+    var p = state.players.filter(function (x) { return x.pid === d.turn; })[0];
+    if (p && p.connected === false && Date.now() - secret.turnAt > 4000) {
+      var h = Core.host;
+      if (h && h.state && h.state.phase === 'table' && h.state.data.turn === d.turn && !h.state.data.lay) doDraw(h, d.turn);
+    }
   }
 
   function renderEnd(state, ctx) {
