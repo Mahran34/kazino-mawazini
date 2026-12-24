@@ -1131,6 +1131,10 @@ window.Games.shayeb = (function () {
     var list = $('#sy-end-scores');
     list.innerHTML = '';
     if (!gameOver) {
+      var head = document.createElement('li');
+      head.className = 'sy-sep';
+      head.textContent = 'ترتيب الخروج من الجولة';
+      list.appendChild(head);
       results.forEach(function (r) {
         var li = document.createElement('li');
         if (r.place === 1) li.className = 'win';
