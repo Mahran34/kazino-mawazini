@@ -235,31 +235,71 @@ window.Games.shayeb = (function () {
     order.forEach(function (pid) { secret.hands[pid] = []; });
     for (var i = 0; i < deck.length; i++) secret.hands[order[(startIdx + i) % order.length]].push(deck[i]);
 
-    var table = [];
-    var finished = [];
-    order.forEach(function (pid) {
-      layPairs(pid, secret.hands[pid], table);
-    });
-    /* اللي إيده فضيت من التوزيع نجح من الأول */
-    for (var k = 0; k < order.length; k++) {
-      var pid = order[(startIdx + k) % order.length];
-      if (!secret.hands[pid].length) finished.push(pid);
-    }
-
-    h.state.phase = 'table';
+    /* المرحلة الأولى: كل واحد ينزّل أزواجه بنفسه في ٦٠ ثانية */
+    h.state.phase = 'pairs';
     h.state.data = {
       order: order,
       counts: {},
-      pairs: table,
-      finished: finished,
+      pairs: [],
+      finished: [],
       turn: null,
       drawn: null,
-      log: ['الجولة ' + h.state.round + ' بدأت · الشايب مخفي']
+      lay: null,
+      log: ['الجولة ' + h.state.round + ' بدأت · نزّلوا أزواجكم']
     };
-    var first = firstWithCards(order, startIdx - 1);
-    h.state.data.turn = first;
+    syncCounts(h);
     h.players.forEach(function (p) { if (secret.hands[p.pid]) sendHand(h, p.pid); });
+    Core.push();
+    Core.startTicker(PAIRS_MS, function () { beginTurns(h); });
+  }
 
+  /* ---------- مرحلة الأزواج ---------- */
+  var PAIRS_MS = 60000;
+
+  /* أعلى رتبة عند اللاعب ليها زوج في إيده (0 = مفيش) */
+  function pairRank(hand) {
+    for (var i = 0; i < (hand || []).length; i++) {
+      for (var j = i + 1; j < hand.length; j++) {
+        if (hand[i].r === hand[j].r) return hand[i].r;
+      }
+    }
+    return 0;
+  }
+  function anyPairLeft() {
+    return secret.order.some(function (pid) { return pairRank(secret.hands[pid]) > 0; });
+  }
+  /* بينزّل زوج من إيد اللاعب على الطاولة */
+  function layFromHand(h, pid, rank) {
+    var hand = secret.hands[pid];
+    if (!hand || !hand.length) return false;
+    var r = rank || pairRank(hand);
+    if (!r) return false;
+    var idx = [], i;
+    for (i = 0; i < hand.length && idx.length < 2; i++) if (hand[i].r === r) idx.push(i);
+    if (idx.length < 2) return false;
+    var a = hand[idx[0]], b = hand[idx[1]];
+    hand.splice(idx[1], 1);
+    hand.splice(idx[0], 1);
+    h.state.data.pairs.push({ pid: pid, r: r, a: a, b: b });
+    h.state.data.log.push(pidName(h, pid) + ' نزّل ' + rankWord(r));
+    if (h.state.data.log.length > 40) h.state.data.log.shift();
+    syncCounts(h);
+    sendHand(h, pid);
+    if (!hand.length && h.state.data.finished.indexOf(pid) < 0) h.state.data.finished.push(pid);
+    return true;
+  }
+
+  /* خلصنا الأزواج؟ نبدأ الأدوار */
+  function beginTurns(h) {
+    if (h.state.phase !== 'pairs') return;
+    Core.stopTicker();
+    secret.order.forEach(function (pid) {
+      if (!(secret.hands[pid] || []).length && h.state.data.finished.indexOf(pid) < 0) h.state.data.finished.push(pid);
+    });
+    h.state.phase = 'table';
+    h.state.data.log.push('مرحلة الأدوار بدأت');
+    syncCounts(h);
+    var first = firstWithCards(secret.order, secret.order.indexOf(secret.starterPid) - 1);
     if (!first || leftWithCards() <= 1) { endRound(h); return; }
     beginTurn(h, first);
   }
@@ -284,13 +324,13 @@ window.Games.shayeb = (function () {
     }
     return null;
   }
-  /* أقرب لاعب قبله لسه معاه ورق */
+  /* أقرب لاعب بعده لسه معاه ورق */
   function targetPid(pid) {
     var order = secret.order;
     var i = order.indexOf(pid);
     if (i < 0) return null;
     for (var k = 1; k < order.length; k++) {
-      var q = order[(i - k + order.length) % order.length];
+      var q = order[(i + k) % order.length];
       if ((secret.hands[q] || []).length) return q;
     }
     return null;
@@ -309,6 +349,7 @@ window.Games.shayeb = (function () {
   function doDraw(h, pid) {
     if (h.state.phase !== 'table') return false;
     if (h.state.data.turn !== pid) return false;
+    if (h.state.data.lay) return false;
     var from = targetPid(pid);
     if (!from) return false;
     var fromHand = secret.hands[from];
@@ -331,31 +372,52 @@ window.Games.shayeb = (function () {
     log.push(pidName(h, pid) + ' سحب ورقة من ' + pidName(h, from));
     if (log.length > 40) log.shift();
 
-    /* نزّل الزوج لو اتكوّن */
-    var table = [];
-    var laid = layPairs(pid, myHand, table);
-    if (laid) {
-      table.forEach(function (t) { h.state.data.pairs.push(t); });
-      log.push(pidName(h, pid) + ' نزّل ' + rankWord(table[0].r));
-      if (h.state.settings.shuffle) {
-        secret.hands[from] = shuffle(secret.hands[from]);
-        secret.hands[pid] = shuffle(secret.hands[pid]);
-      }
-    }
-
-    /* الخروج من الجولة */
-    var finished = h.state.data.finished;
-    if (!myHand.length && finished.indexOf(pid) < 0) finished.push(pid);
-    if (!secret.hands[from].length && finished.indexOf(from) < 0) finished.push(from);
-    sendHand(h, pid);
+    if (!fromHand.length && h.state.data.finished.indexOf(from) < 0) h.state.data.finished.push(from);
     sendHand(h, from);
 
+    if (h.state.settings.shuffle) {
+      secret.hands[from] = shuffle(secret.hands[from]);
+      secret.hands[pid] = shuffle(secret.hands[pid]);
+    }
+
     syncCounts(h);
-    if (leftWithCards() <= 1) { endRound(h); return true; }
-    var nx = nextTurnPid(pid);
-    if (!nx) { endRound(h); return true; }
-    beginTurn(h, nx);
+    /* الورقة كوّنت زوج؟ عنده ١٠ ثواني ينزّله بنفسه، وبعدها بينزل لوحده */
+    var r = pairRank(myHand);
+    if (r) {
+      h.state.data.lay = { by: pid, r: r };
+      Core.startTicker(LAY_MS, function () { finishLay(h, pid, true); });
+      Core.push();
+      return true;
+    }
+    sendHand(h, pid);
+    advance(h, pid);
     return true;
+  }
+
+  var LAY_MS = 10000;
+
+  /* قفل نافذة الزوج وانتقال الدور */
+  function finishLay(h, pid, auto) {
+    if (h.state.phase !== 'table') return;
+    var lay = h.state.data.lay;
+    if (!lay || lay.by !== pid) return;
+    Core.stopTicker();
+    layFromHand(h, pid, lay.r);
+    if (auto) h.state.data.log.push(pidName(h, pid) + ' الزوج نزل لوحده');
+    h.state.data.lay = null;
+    advance(h, pid);
+  }
+
+  /* بعد السحب/الزوج: خروج اللاعبين وانتقال الدور أو نهاية الجولة */
+  function advance(h, pid) {
+    var finished = h.state.data.finished;
+    if (!(secret.hands[pid] || []).length && finished.indexOf(pid) < 0) finished.push(pid);
+    sendHand(h, pid);
+    syncCounts(h);
+    if (leftWithCards() <= 1) { endRound(h); return; }
+    var nx = nextTurnPid(pid);
+    if (!nx) { endRound(h); return; }
+    beginTurn(h, nx);
   }
 
   function autoDraw(h, pid) {
@@ -418,6 +480,24 @@ window.Games.shayeb = (function () {
   /* ---------- الأحداث ---------- */
   function onAction(h, msg, p) {
     if (msg.t === 'start' && h.state.phase === 'lobby') { startGame(h); return; }
+    /* مرحلة الأزواج: اللاعب بينزّل زوجه بنفسه، والهوست يقدر يبدأ الأدوار بدري */
+    if (msg.t === 'lay' && h.state.phase === 'pairs') {
+      if (layFromHand(h, p.pid, msg.rank)) {
+        if (!anyPairLeft()) { beginTurns(h); return; }
+        Core.push();
+      }
+      return;
+    }
+    if (msg.t === 'go' && h.state.phase === 'pairs') {
+      if (p.pid !== h.state.host) return;
+      beginTurns(h);
+      return;
+    }
+    /* نافذة الزوج بعد السحب */
+    if (msg.t === 'lay' && h.state.phase === 'table') {
+      if (h.state.data.lay && h.state.data.lay.by === p.pid) finishLay(h, p.pid, false);
+      return;
+    }
     if (msg.t === 'draw' && h.state.phase === 'table') {
       if (h.state.data.turn !== p.pid) return;
       doDraw(h, p.pid);
@@ -453,6 +533,14 @@ window.Games.shayeb = (function () {
     bound = true;
     var draw = $('#btn-sy-draw');
     if (draw) draw.addEventListener('click', function () { Core.act({ t: 'draw' }); });
+    var lay = $('#btn-sy-lay');
+    if (lay) lay.addEventListener('click', function () {
+      var st = Core.getState();
+      var rank = st && st.data && st.data.lay ? st.data.lay.r : 0;
+      Core.act({ t: 'lay', rank: rank });
+    });
+    var go = $('#btn-sy-go');
+    if (go) go.addEventListener('click', function () { Core.act({ t: 'go' }); });
     var nx = $('#btn-sy-next');
     if (nx) nx.addEventListener('click', function () { Core.act({ t: 'next' }); });
     var ag = $('#btn-sy-again');
@@ -620,7 +708,7 @@ window.Games.shayeb = (function () {
     var i = order.indexOf(pid);
     if (i < 0) return null;
     for (var k = 1; k < order.length; k++) {
-      var q = order[(i - k + order.length) % order.length];
+      var q = order[(i + k) % order.length];
       if ((counts[q] || 0) > 0) return q;
     }
     return null;
@@ -633,9 +721,144 @@ window.Games.shayeb = (function () {
 
   var prev = { round: 0, pairs: '', turn: null, drawnSeq: 0 };
 
+  /* ---------- المرحلة ١: نزّل أزواجك ---------- */
+  function dupRank(hand, r) {
+    var n = 0;
+    for (var i = 0; i < hand.length; i++) if (hand[i].r === r) n++;
+    return n >= 2;
+  }
+  function firstPair(hand) {
+    for (var i = 0; i < hand.length; i++) if (dupRank(hand, hand[i].r)) return hand[i].r;
+    return 0;
+  }
+
+  function renderPairs(state, ctx) {
+    Core.ui.show('s-shayeb');
+    var mePid = ctx.me.pid;
+    var d = state.data || {};
+    var order = d.order || [];
+    var counts = d.counts || {};
+    var mine = order.indexOf(mePid) >= 0;
+    var okHand = my.round === state.round && mine;
+
+    $('#sy-round').textContent = 'المرحلة ١ · نزّل أزواجك';
+    var turnEl = $('#sy-turn');
+    turnEl.textContent = 'الجولة ' + Core.ui.arNum(state.round) + ' من ' + Core.ui.arNum(state.settings.rounds || 5);
+    turnEl.classList.remove('mine');
+
+    var opps = $('#sy-opps');
+    opps.innerHTML = '';
+    state.players.forEach(function (p) {
+      if (p.pid === mePid) return;
+      if (order.length && order.indexOf(p.pid) < 0) return;
+      var box = document.createElement('div');
+      box.className = 'sy-opp' + ((counts[p.pid] || 0) === 0 ? ' out' : '');
+      box.setAttribute('data-pid', p.pid);
+      var head = document.createElement('div');
+      head.className = 'sy-opp-h';
+      var av = document.createElement('span'); av.className = 'sk-av'; av.textContent = (p.name || '?').slice(0, 1);
+      var nm = document.createElement('b'); nm.textContent = p.name;
+      var sc = document.createElement('span'); sc.className = 'sy-opp-score'; sc.textContent = (p.score || 0) + '';
+      head.appendChild(av); head.appendChild(nm); head.appendChild(sc);
+      box.appendChild(head);
+      var hand = document.createElement('div');
+      hand.className = 'sy-opp-hand';
+      var cn = document.createElement('span'); cn.className = 'sy-cnt';
+      cn.textContent = (counts[p.pid] || 0) === 0 ? 'خلص' : Core.ui.arNum(counts[p.pid] || 0) + ' ورقة';
+      hand.appendChild(cn);
+      box.appendChild(hand);
+      opps.appendChild(box);
+    });
+
+    var pairs = d.pairs || [];
+    var pbox = $('#sy-pairs');
+    pbox.innerHTML = '';
+    $('#sy-pairs-n').textContent = Core.ui.arNum(pairs.length);
+    if (!pairs.length) {
+      var e = document.createElement('span'); e.className = 'sy-empty'; e.textContent = 'لسه مفيش أزواج نزلت';
+      pbox.appendChild(e);
+    } else {
+      pairs.slice(-14).forEach(function (t) {
+        var g = document.createElement('span');
+        g.className = 'sy-pair' + (t.pid === mePid ? ' mine' : '');
+        g.appendChild(cardEl(t.a, 'small'));
+        g.appendChild(cardEl(t.b, 'small'));
+        pbox.appendChild(g);
+      });
+    }
+
+    $('#sy-drawn').hidden = true;
+
+    $('#sy-my-av').textContent = (nameOf(state, mePid) || '?').slice(0, 1);
+    $('#sy-my-name').textContent = nameOf(state, mePid) + ' (إنت)';
+    var hand = $('#sy-hand');
+    hand.innerHTML = '';
+    var r = 0;
+    if (!mine) {
+      var w = document.createElement('span'); w.className = 'sy-empty'; w.textContent = 'بتتفرج · هتلعب مع الجولة اللي بعدها';
+      hand.appendChild(w);
+    } else if (!okHand) {
+      var w2 = document.createElement('span'); w2.className = 'sy-empty'; w2.textContent = 'بنجهز ورقك…';
+      hand.appendChild(w2);
+      askHand();
+    } else if (!my.cards.length) {
+      var w3 = document.createElement('span'); w3.className = 'sy-empty'; w3.textContent = 'خلصت ورقك · نجحت من الجولة 🎉';
+      hand.appendChild(w3);
+    } else {
+      r = firstPair(my.cards);
+      my.cards.slice().sort(function (a, b) { return a.r - b.r || a.s - b.s; }).forEach(function (c) {
+        var el = cardEl(c);
+        if (dupRank(my.cards, c.r)) {
+          el.className += ' dup';
+          el.addEventListener('click', function () { Core.act({ t: 'lay', rank: c.r }); });
+        }
+        hand.appendChild(el);
+      });
+    }
+    $('#sy-my-count').textContent = Core.ui.arNum(okHand ? my.cards.length : (counts[mePid] || 0)) + ' ورقة';
+
+    var hint = $('#sy-hint');
+    if (!mine) hint.textContent = 'بتتفرج · الجولة اللي بعدها هتلعب فيها';
+    else if (!my.cards.length) hint.textContent = 'خلصت أزواجك وورقك · نجحت';
+    else if (r) hint.textContent = 'دوس على أي كارت عنده توأم عشان تنزّل الزوج · فاضل ' + Core.ui.arNum(Math.ceil((state.remain || 0) / 1000)) + ' ثانية';
+    else hint.textContent = 'مفيش أزواج في إيدك · استنى بداية الأدوار';
+    $('#sy-hand').classList.toggle('pairs-mode', !!r);
+
+    var drawBtn = $('#btn-sy-draw');
+    if (drawBtn) drawBtn.hidden = true;
+    var layBtn = $('#btn-sy-lay');
+    if (layBtn) {
+      layBtn.hidden = !r;
+      layBtn.textContent = r ? 'نزّل زوج ' + rankShort(r) : 'نزّل الزوج';
+    }
+    var goBtn = $('#btn-sy-go');
+    if (goBtn) {
+      goBtn.hidden = !ctx.isHost;
+      goBtn.textContent = 'يلا نبدأ الأدوار';
+    }
+    $('#sy-actions').hidden = !(r || ctx.isHost);
+
+    tick(state);
+
+    var log = $('#sy-log');
+    log.innerHTML = '';
+    (d.log || []).slice(-6).forEach(function (line) {
+      var li = document.createElement('li');
+      li.textContent = line;
+      log.appendChild(li);
+    });
+
+    var newCards = $$('#sy-hand .sy-card');
+    if (state.round !== prev.round) dealIn(newCards);
+    prev.round = state.round;
+    prev.pairs = '';
+    prev.turn = null;
+  }
+
   function render(state, ctx) {
     bind();
     if (state.phase === 'roundend' || state.phase === 'gameend') { renderEnd(state, ctx); return; }
+    if (state.phase === 'pairs') { renderPairs(state, ctx); return; }
     Core.ui.show('s-shayeb');
 
     var mePid = ctx.me.pid;
@@ -770,12 +993,16 @@ window.Games.shayeb = (function () {
     }
 
     /* التلميح */
+    var lay = d.lay;
+    var myLay = !!(lay && lay.by === mePid);
     var hint = $('#sy-hint');
     if (!mine) hint.textContent = 'الجولة شغالة · استنى لحد ما تخلص';
+    else if (myLay) hint.textContent = 'الورقة كوّنت زوج · نزّله على الطاولة (فاضل ' + Core.ui.arNum(Math.ceil((state.remain || 0) / 1000)) + ' ثانية)';
+    else if (lay) hint.textContent = 'مستنيين ' + nameOf(state, lay.by) + ' ينزّل الزوج';
     else if (myTurn) {
       hint.textContent = myTarget
-        ? 'دورك · اسحب ورقة مخفية من ' + nameOf(state, myTarget) + ' · لو كوّنت زوج بينزل لوحده'
-        : 'دورك · مفيش حد قبلك معاه ورق';
+        ? 'دورك · اسحب ورقة مخفية من ' + nameOf(state, myTarget)
+        : 'دورك · مفيش حد بعدك معاه ورق';
     } else if (turn && targetFor(state, turn) === mePid) {
       hint.textContent = nameOf(state, turn) + ' هيسحب منك · الورقة اللي هياخدها انت وهو بس اللي تشوفوها';
     } else if (turn) {
@@ -786,10 +1013,17 @@ window.Games.shayeb = (function () {
 
     var drawBtn = $('#btn-sy-draw');
     if (drawBtn) {
-      drawBtn.hidden = !(myTurn && myTarget);
+      drawBtn.hidden = !(myTurn && myTarget && !myLay);
       drawBtn.textContent = myTarget ? 'اسحب من ' + nameOf(state, myTarget) : 'اسحب';
     }
-    $('#sy-actions').hidden = !(myTurn && myTarget);
+    var layBtn = $('#btn-sy-lay');
+    if (layBtn) {
+      layBtn.hidden = !myLay;
+      layBtn.textContent = myLay ? 'نزّل زوج ' + rankShort(lay.r) : 'نزّل الزوج';
+    }
+    var goBtn = $('#btn-sy-go');
+    if (goBtn) goBtn.hidden = true;
+    $('#sy-actions').hidden = !((myTurn && myTarget && !myLay) || myLay);
 
     tick(state);
 
@@ -862,15 +1096,8 @@ window.Games.shayeb = (function () {
       el.textContent = Core.ui.arNum(s);
       el.classList.toggle('urgent', s <= 3);
     }
-    /* المضيف بس: اللاعب اللي قفل الصفحة بنسحب عنه بدل ما الجولة تقف */
-    if (!Core.isHost()) return;
-    var d = state.data || {};
-    if (!d.turn) return;
-    var p = state.players.filter(function (x) { return x.pid === d.turn; })[0];
-    if (p && p.connected === false && Date.now() - secret.turnAt > 1500) {
-      var h = Core.host;
-      if (h && h.state && h.state.phase === 'table' && h.state.data.turn === d.turn) doDraw(h, d.turn);
-    }
+    /* اللاعب اللي قفل الصفحة: التايمر العادي هو اللي بيسحب عنه، مش سحب سريع،
+       عشان الجولة ما تخلصش لوحدها قبل ما حد يلعب */
   }
 
   function renderEnd(state, ctx) {
@@ -938,9 +1165,9 @@ window.Games.shayeb = (function () {
     return '<ol>' +
       '<li>شدّة ٥٢ ورقة، بنشيل منها ٣ شياب ويفضل <b>شايب الكبة ♥K</b> بدون زوج · ٤٩ ورقة.</li>' +
       '<li>التوزيع ورقة ورقة، فاللي بعد الموزّع بياخد ورقة زيادة وهو اللي يبدأ.</li>' +
-      '<li>كل واحد ينزّل أزواجه فورًا على الطاولة (أي نوع مع أي نوع، المهم نفس الرقم).</li>' +
-      '<li>في دورك اسحب ورقة مخفية من أقرب لاعب قبلك لسه معاه ورق · الورقة انت وهو بس اللي تشوفوها.</li>' +
-      '<li>كوّنت زوج؟ بينزل لوحده على طول. اللي تفرغ إيده يخرج من الجولة.</li>' +
+      '<li><b>المرحلة ١ (٦٠ ثانية):</b> كل واحد ينزّل أزواجه بنفسه بالضغط على الكروت المتشابهة (أي نوع مع أي نوع، المهم نفس الرقم). صاحب الغرفة يقدر يبدأ الأدوار بدري لو الكل خلص.</li>' +
+      '<li><b>المرحلة ٢:</b> كل لاعب في دوره يسحب ورقة مخفية من اللاعب اللي بعده اللي لسه معاه ورق · الورقة انت وهو بس اللي تشوفوها.</li>' +
+      '<li>الورقة كوّنت زوج؟ عندك ١٠ ثواني تنزّله، وبعدها بينزل لوحده. اللي تفرغ إيده يخرج من الجولة.</li>' +
       '<li>الجولة تخلص لما يفضل لاعب واحد معاه ورق · ده اللي معاه الشايب.</li>' +
       '<li>النقط: الأول ٣٠٠، التاني ١٥٠، التالت ٧٥، والباقي ٢٥ · ٥ جولات والأعلى مجموع يكسب.</li>' +
       '<li>مهلة السحب ١٠ ثواني · لو عدت، اللعبة بتسحب لك لوحدها عشان الجولة متقفش.</li>' +
