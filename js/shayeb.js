@@ -560,9 +560,31 @@ window.Games.shayeb = (function () {
     9: [[1, 1], [3, 1], [1, 3.2], [3, 3.2], [2, 4], [1, 4.8], [3, 4.8], [1, 7], [3, 7]],
     10: [[1, 1], [3, 1], [2, 2.2], [1, 3.1], [3, 3.1], [1, 4.9], [3, 4.9], [2, 5.8], [1, 7], [3, 7]]
   };
-  var CROWN = '<svg viewBox="0 0 24 14" aria-hidden="true"><path d="M2.2 12.4h19.6l-1.6-8.2-4.8 3.6L12 1.6 8.6 7.8 3.8 4.2z"/></svg>';
-  var TIARA = '<svg viewBox="0 0 24 14" aria-hidden="true"><path d="M3 12.4h18l-1.2-6.6-3.6 2.4L12 3.2 7.8 8.2 4.2 5.8z"/><circle cx="12" cy="1.6" r="1.6"/></svg>';
-  var PLUME = '<svg viewBox="0 0 24 14" aria-hidden="true"><path d="M12 13.4c-4.6-2.2-6.4-5.2-6.4-8.2C5.6 2.6 8.4 1 12 1s6.4 1.6 6.4 4.2c0 3-1.8 6-6.4 8.2z"/></svg>';
+  /* رسمة الولد والبنت والشايب: صورة شخصية زي الكوتشينة الحقيقية، مش كلام */
+  var CREAM = '#fbf7ee';
+  function courtSvg(r) {
+    var hat;
+    if (r === 13) {
+      /* الشايب: تاج بثلاث رؤوس وصليب فوقه */
+      hat = '<path d="M10.8 20 L12.2 8.8 L16.3 14.6 L20 5.2 L23.7 14.6 L27.8 8.8 L29.2 20 Z"/>' +
+            '<path d="M20 2.4 L20 5 M18.6 3.7 L21.4 3.7" stroke="' + CREAM + '" stroke-width="1.2" stroke-linecap="round" fill="none"/>';
+    } else if (r === 12) {
+      /* البنت: تاج مدوّر بثلاث لآلئ */
+      hat = '<path d="M11.2 20 C11.2 12.2 14.6 8 20 8 C25.4 8 28.8 12.2 28.8 20 Z"/>' +
+            '<circle cx="14.6" cy="9.4" r="1.5"/><circle cx="20" cy="6.2" r="1.7"/><circle cx="25.4" cy="9.4" r="1.5"/>';
+    } else {
+      /* الولد: طاقية بريشة على الشمال */
+      hat = '<path d="M11.8 20 C11.8 13.4 15.2 10.6 20 10.6 C24.8 10.6 28.2 13.4 28.2 20 Z"/>' +
+            '<path d="M15.6 11.6 C11.6 8.2 9.4 6.2 9.2 4.4 C12.4 5.2 15.4 7.6 17 10.4 Z"/>';
+    }
+    return '<svg viewBox="0 0 40 60" aria-hidden="true">' +
+      '<path d="M7.6 58.6 C7.6 45.8 13.4 39.4 20 39.4 C26.6 39.4 32.4 45.8 32.4 58.6 Z"/>' +
+      '<circle cx="20" cy="27.6" r="7.5"/>' +
+      '<path d="M12.6 44.8 L20 52 L27.4 44.8" fill="none" stroke="' + CREAM + '" stroke-width="1.7" stroke-linecap="round"/>' +
+      '<circle cx="17" cy="26.8" r="1.05" fill="' + CREAM + '"/><circle cx="23" cy="26.8" r="1.05" fill="' + CREAM + '"/>' +
+      hat +
+      '</svg>';
+  }
 
   function cardEl(c, size) {
     var suit = SUITS[c.s];
@@ -597,12 +619,7 @@ window.Games.shayeb = (function () {
     } else {
       var fig = document.createElement('span');
       fig.className = 'fig';
-      fig.innerHTML = c.r === 13 ? CROWN : c.r === 12 ? TIARA : PLUME;
-      var lb = document.createElement('b');
-      lb.textContent = c.r === 13 ? 'شايب' : c.r === 12 ? 'بنت' : 'ولد';
-      var sg = document.createElement('i');
-      sg.textContent = suit.ch;
-      fig.appendChild(lb); fig.appendChild(sg);
+      fig.innerHTML = courtSvg(c.r);
       body.appendChild(fig);
     }
     d.appendChild(body);
