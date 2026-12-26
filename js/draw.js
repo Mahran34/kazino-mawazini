@@ -18,7 +18,8 @@ window.Games.draw = (function () {
   var DRAWER_PER = 5; /* نقط الرسام لكل واحد يخمّن صح */
   var ORDINAL = ['أول واحد', 'تاني واحد', 'تالت واحد', 'رابع واحد', 'خامس واحد', 'سادس واحد', 'سابع واحد'];
 
-  var secret = { word: null, options: [], used: [], hints: [], ops: [] };
+  var secret = { word: null, options: [], used: [], hints: [], ops: [], pickTimer: null };
+  var PICK_MS = 20000;   /* مهلة اختيار الكلمة قبل ما اللعبة تختار لوحدها */
   var local = { drawing: false, color: COLORS[0], size: SIZES[1], tool: 'pen', sending: [], flush: null, lastPt: null, snap: null, startPt: null, private: [] };
   var canvas, ctx2d;
 
@@ -121,8 +122,9 @@ window.Games.draw = (function () {
 
   /* ---------- المضيف ---------- */
   function startGame(h) {
+    clearPick();
     var players = h.players.filter(function (p) { return p.connected !== false; });
-    if (players.length < 3) return;
+    if (players.length < 2) return;
     h.state.round = 0;
     h.state.data = { order: shuffle(players.map(function (p) { return p.pid; })), turn: 0, total: players.length * h.state.settings.rounds, chat: [], mask: '', drawerPid: null, turnResult: null };
     players.forEach(function (p) { p.score = 0; });
@@ -151,6 +153,16 @@ window.Games.draw = (function () {
     Core.sendPrivate(d.drawerPid, { t: 'options', options: secret.options, turn: d.turn });
     Core.event({ t: 'clear' });
     Core.push();
+    /* الرسام لو مجاش يختار (مشغول أو قافل) الدور ميقفش · اللعبة تختار بعد ٢٠ ثانية */
+    clearPick();
+    secret.pickTimer = setTimeout(function () {
+      secret.pickTimer = null;
+      if (h.state.phase !== 'pick' || !d.drawerPid) return;
+      var w = (secret.options || [])[0];
+      if (!w) return;
+      d.chat = (d.chat || []).concat([{ kind: 'sys', text: 'الرسام مجاش يختار · اللعبة اختارت الكلمة' }]);
+      beginDraw(h, w);
+    }, PICK_MS);
   }
 
   function revealLetter(h) {
@@ -161,7 +173,10 @@ window.Games.draw = (function () {
     Core.push();
   }
 
+  function clearPick() { if (secret.pickTimer) { clearTimeout(secret.pickTimer); secret.pickTimer = null; } }
+
   function beginDraw(h, word) {
+    clearPick();
     var d = h.state.data;
     secret.word = word;
     if (secret.hints && secret.hints.length) secret.hints.forEach(function (t) { clearTimeout(t); });
@@ -181,6 +196,7 @@ window.Games.draw = (function () {
   }
 
   function endTurn(h, reason) {
+    clearPick();
     Core.stopTicker();
     if (secret.hints && secret.hints.length) secret.hints.forEach(function (t) { clearTimeout(t); });
     secret.hints = [];
@@ -199,6 +215,7 @@ window.Games.draw = (function () {
   }
 
   function endGame(h) {
+    clearPick();
     Core.stopTicker();
     h.state.phase = 'gameend';
     h.state.data.turnResult = null;
@@ -737,6 +754,8 @@ window.Games.draw = (function () {
       '<li>الرسام بياخد <b>+5</b> على كل واحد يخمّن صح — يعني كل ما رسمتك تبقى أوضح، نقطك أكتر.</li>' +
       '<li>الدور بيخلص لما الكل يخمّن أو الوقت يخلص · لو محدش خمّن الرسام مياخدش حاجة.</li>' +
       '<li>بعد شوية من الوقت حرف من الكلمة بيتكشف لوحده كتلميح.</li>' +
+      '<li>في روم <b>٢ لاعبين</b>: واحد يرسم والتاني يخمّن، والدور بيتبدل بعد كل رسمة · اللي يخمّن صح بياخد +10 والرسام +5.</li>' +
+      '<li>لو الرسام مجاش يختار الكلمة في ٢٠ ثانية، اللعبة تختار لوحدها عشان الدور ميقفش.</li>' +
       '<li>بعد كل اللفّات، اللي عنده أعلى نقط يكسب.</li>' +
       '</ol><p class="note">اللي عمل الغرفة لازم يفضل فاتح الصفحة · الرسايل مشفرة بمفتاح مشتق من كود الغرفة</p>';
   }
@@ -744,7 +763,7 @@ window.Games.draw = (function () {
   return {
     id: 'draw',
     title: 'الرسم',
-    minPlayers: 3,
+    minPlayers: 2,
     defaultSettings: defaultSettings,
     settingsHTML: settingsHTML,
     bindSettings: bindSettings,
