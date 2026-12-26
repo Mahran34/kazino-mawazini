@@ -3089,10 +3089,14 @@ window.Games.quiz = (function () {
       jb.hidden = !showJudge;
       if (showJudge) {
         $('#qz-jq').textContent = secret.card ? cardQuestion(secret.card) : (d.text || '—');
-        $('#qz-ja').textContent = 'إجابته: «' + (d.answerText || '—') + '» · الصح: '
-          + (secret.card ? cardAnswer(secret.card) : '—')
-          + (d.autoOk ? ' · اللعبة شايفاها صح' : ' · اللعبة شايفاها غلط')
-          + (d.autoJudge ? ' · هيتحكم آلي كمان ' + JUDGE_AUTO_SECS + ' ث لو محدش صحح' : '');
+        /* المصحح مش بيشوف الإجابة الصح (الإجابة مش بتتبعت لباقي اللاعبين) · بيحكم من السؤال والإجابة */
+        $('#qz-ja').textContent = amHost
+          ? ('إجابته: «' + (d.answerText || '—') + '» · الصح: '
+            + (secret.card ? cardAnswer(secret.card) : '—')
+            + (d.autoOk ? ' · اللعبة شايفاها صح' : ' · اللعبة شايفاها غلط')
+            + (d.autoJudge ? ' · هيتحكم آلي كمان ' + JUDGE_AUTO_SECS + ' ث لو محدش صحح' : ''))
+          : ('إجابته: «' + (d.answerText || '—') + '» · حكم اللعبة: ' + (d.autoOk ? 'صح' : 'غلط')
+            + (d.autoJudge ? ' · تقدر تصحح أو تسيبه يتحكم لوحده كمان ' + JUDGE_AUTO_SECS + ' ث' : ''));
         $('#qz-open').hidden = true;
         $('#qz-ok').hidden = false;
         $('#qz-no').hidden = false;
