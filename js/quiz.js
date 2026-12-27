@@ -2175,8 +2175,6 @@ window.Games.quiz = (function () {
   function clearNext() { if (secret.next) { clearTimeout(secret.next); secret.next = null; } }
   function clearIdle() { if (secret.idle) { clearTimeout(secret.idle); secret.idle = null; } }
   function clearJudge() { if (secret.judgeTimer) { clearTimeout(secret.judgeTimer); secret.judgeTimer = null; } }
-  /* روم ٢ لاعبين: الحكم آلي بمطابقة الإجابة · واللاعب التاني يقدر يصحح قبل ما يتثبت */
-  var JUDGE_AUTO_SECS = 8;
   function scheduleNext(h) {
     /* مفيش انتقال أوتوماتيك · صاحب الغرفة هو اللي يدوس «السؤال اللي بعده» */
     clearNext();
@@ -2489,39 +2487,26 @@ window.Games.quiz = (function () {
     if (d.buzzTurn && d.buzzTurn !== d.turn) return;   /* السؤال اتغير · متحكمش على بطاقة تانية */
     Core.stopTicker();
     d.answerText = String(text || '').slice(0, 60).trim() || '—';
-    /* الحكم لصاحب الغرفة: اللعبة بتقترح بس، ومفيش نقط بتتحرك غير لما هو يحكم */
+    /* اللعبة بتحكم آلي على طول: نفس المطابقة المتسامحة، والنقطة بتتحسب فورًا لكل اللاعبين */
     d.autoOk = matchAnswer(secret.card, d.answerText) ? 1 : 0;
     d.result = null;
-    var twoP = (h.players || []).length <= 2;
+    d.autoJudge = 1;
     d.corrector = null;
-    d.autoJudge = 0;
-    clearJudge();
-    if (twoP) {
-      /* مفيش حد يحكم على إجابته: اللعبة بتحكم بالمطابقة، واللي مش بيجاوب هو اللي يقدر يصحح */
+    if ((h.players || []).length <= 2) {
+      /* في روم ٢ لاعبين اللي مش بيجاوب يقدر يصحح كمان (صاحب الغرفة دايماً) */
       var other = (h.players || []).filter(function (x) { return x.pid !== pid; })[0];
       d.corrector = other ? other.pid : null;
-      d.autoJudge = 1;
-      log(h, nameOf(h, pid) + ': «' + d.answerText + '» · حكم اللعبة: ' + (d.autoOk ? 'صح' : 'غلط')
-        + (other ? ' · ' + nameOf(h, other.pid) + ' يقدر يصحح ' + JUDGE_AUTO_SECS + ' ث' : ''));
-    } else {
-      log(h, nameOf(h, pid) + ': «' + d.answerText + '» · مستنيين حكم صاحب الغرفة');
     }
-    /* الحكم بيد صاحب الغرفة ومفيش وقت · الإجابة تفضل معلّقة لحد ما يحكم أو يقفل السؤال */
+    /* بنحفظ الحكم عشان صاحب الغرفة يقدر يصححه بعدين من غير ما اللعبة تقف */
+    d.last = { pid: pid, ok: d.autoOk, text: d.answerText, turn: d.turn, fixed: 0 };
+    clearJudge();
     Core.stopTicker();
     h.state.remain = 0;
     h.state.phase = 'judged';
-    Core.push();
-    if (twoP) {
-      secret.judgeTimer = setTimeout(function () {
-        secret.judgeTimer = null;
-        if (h.state.phase !== 'judged' || !d.autoJudge) return;
-        d.autoJudge = 0;
-        if (d.autoOk) markRight(h); else markWrong(h);
-      }, JUDGE_AUTO_SECS * 1000);
-    }
+    if (d.autoOk) markRight(h, true); else markWrong(h, false, true);
   }
 
-  function markRight(h) {
+  function markRight(h, auto) {
     var d = h.state.data;
     if (h.state.phase !== 'judged') return;
     clearJudge();
@@ -2531,7 +2516,7 @@ window.Games.quiz = (function () {
     if (p) p.score = (p.score || 0) + 1;
     d.result = 'right';
     d.answer = cardAnswer(secret.card);
-    log(h, nameOf(h, d.buzzBy) + ': «' + (d.answerText || '') + '» صح +١');
+    log(h, nameOf(h, d.buzzBy) + ': «' + (d.answerText || '') + '» صح +١' + (auto ? ' · حكم آلي' : ''));
     d.buzzBy = null;
     d.answerText = '';
     h.state.phase = 'revealed';
@@ -2539,7 +2524,7 @@ window.Games.quiz = (function () {
     scheduleNext(h);
   }
 
-  function markWrong(h, timedOut) {
+  function markWrong(h, timedOut, auto) {
     var d = h.state.data;
     if (h.state.phase !== 'buzz' && h.state.phase !== 'judged') return;
     clearJudge();
@@ -2550,7 +2535,7 @@ window.Games.quiz = (function () {
     if (p) p.score = (p.score || 0) - 1;
     d.locked = (d.locked || []).concat([who]);
     d.result = 'wrong';
-    log(h, nameOf(h, who) + (timedOut ? ': مردش −١' : ': غلط −١'));
+    log(h, nameOf(h, who) + (timedOut ? ': مردش −١' : (': غلط −١' + (auto ? ' · حكم آلي' : ''))));
     d.buzzBy = null;
     d.answerText = '';
     h.state.phase = 'read';
@@ -2580,6 +2565,40 @@ window.Games.quiz = (function () {
     h.state.phase = 'revealed';
     Core.push();
     scheduleNext(h);
+  }
+
+  /* تصحيح حكم اللعبة: بيشيل الحكم القديم ويحط الجديد (مش بيزوّد فوقه) · ومش بيوقف اللعب */
+  function setVerdict(h, ok) {
+    var d = h.state.data;
+    var lv = d.last;
+    if (!lv || !lv.pid) return;
+    if (lv.turn !== d.turn) return;
+    var p = h.players.filter(function (x) { return x.pid === lv.pid; })[0];
+    if (!p) return;
+    var was = lv.ok ? 1 : 0;
+    var want = ok ? 1 : 0;
+    if (was === want) return;
+    p.score = (p.score || 0) + (want ? 1 : -1) - (was ? 1 : -1);
+    lv.ok = want;
+    lv.fixed = (lv.fixed || 0) + 1;
+    clearJudge();
+    d.autoJudge = 0;
+    if (want) {
+      d.result = 'right';
+      d.answer = cardAnswer(secret.card);
+      d.buzzBy = null;
+      d.answerText = '';
+      d.locked = (d.locked || []).filter(function (x) { return x !== lv.pid; });
+      h.state.phase = 'revealed';
+      log(h, 'صاحب الغرفة صحح الحكم: «' + (lv.text || '') + '» كانت صح +١');
+    } else {
+      d.result = 'wrong';
+      d.locked = (d.locked || []).concat([lv.pid]);
+      d.buzzBy = null;
+      d.answerText = '';
+      log(h, 'صاحب الغرفة صحح الحكم: «' + (lv.text || '') + '» كانت غلط −١');
+    }
+    Core.push();
   }
 
   function sortedScores(players) {
@@ -2654,14 +2673,10 @@ window.Games.quiz = (function () {
       else { secret.offLevel = (secret.offLevel || 0) + 1; startOffside(h); }
       return;
     }
-    if (msg.t === 'judge' || msg.t === 'right' || msg.t === 'wrong') {
-      /* صاحب الغرفة، أو في روم ٢ لاعبين اللي مش بيجاوب (محدش يحكم على إجابته) */
+    if (msg.t === 'fix') {
+      /* صاحب الغرفة، أو في روم ٢ لاعبين اللي مش بيجاوب · بيصحح حكم اللعبة بعد ما النقطة اتحسبت */
       if (p.pid !== h.state.host && !(d.corrector && p.pid === d.corrector)) return;
-      if (h.state.phase !== 'judged') return;
-      clearJudge();
-      d.autoJudge = 0;
-      if (msg.t === 'right' || (msg.t === 'judge' && msg.ok)) markRight(h);
-      else markWrong(h);
+      setVerdict(h, !!msg.ok);
       return;
     }
     if (msg.t === 'close') {
@@ -2736,8 +2751,8 @@ window.Games.quiz = (function () {
       });
     }
     var b;
-    if ((b = $('#qz-ok'))) b.addEventListener('click', function () { Core.act({ t: 'right' }); });
-    if ((b = $('#qz-no'))) b.addEventListener('click', function () { Core.act({ t: 'wrong' }); });
+    if ((b = $('#qz-ok'))) b.addEventListener('click', function () { Core.act({ t: 'fix', ok: 1 }); });
+    if ((b = $('#qz-no'))) b.addEventListener('click', function () { Core.act({ t: 'fix', ok: 0 }); });
     if ((b = $('#qz-close'))) b.addEventListener('click', function () { Core.act({ t: 'close' }); });
     if ((b = $('#qz-next'))) b.addEventListener('click', function () { Core.act({ t: 'next' }); });
     if ((b = $('#qbus-next'))) b.addEventListener('click', function () { Core.act({ t: 'busnext' }); });
@@ -2986,11 +3001,10 @@ window.Games.quiz = (function () {
     if (dz) dz.hidden = !isDeuce(state.players);
     $('#qz-cat').textContent = d.cat || '—';
     $('#qz-cat').className = 'pill-mini qz-cat cat-' + (d.cat === 'كورة' ? 'ball' : d.cat === 'ممثلين' ? 'act' : d.cat === 'كلمات معكوسة' ? 'rev' : 'gen');
-    var twoP = (state.players || []).length <= 2;
     var corrName = d.corrector ? nameOfState(state, d.corrector) : '';
-    $('#qz-judge').textContent = twoP
-      ? ('الحكم: اللعبة آلي' + (corrName ? ' · تصحيح: ' + corrName : ''))
-      : 'الحكم: صاحب الغرفة';
+    var hostName = nameOfState(state, state.host);
+    var fixName = (corrName && d.corrector !== state.host) ? (corrName + ' / ' + hostName) : hostName;
+    $('#qz-judge').textContent = 'الحكم: اللعبة آلي · تصحيح: ' + fixName;
 
     var q = $('#qz-q');
     var text = d.text || '';
@@ -3101,26 +3115,27 @@ window.Games.quiz = (function () {
       $('#qz-left').textContent = '';
     }
 
-    /* لوحة الحكم · بتظهر لصاحب الغرفة بس لما حد يجاوب */
+    /* صندوق تصحيح السكور · بيظهر لصاحب الغرفة (وفي روم ٢ لاعبين للاعب التاني كمان) بعد ما النقطة اتحسبت */
     var jb = $('#qz-judgebox');
     if (jb) {
       var amCorrector = !!(d.corrector && d.corrector === me);
-      var showJudge = state.phase === 'judged' && (amHost || amCorrector);
+      var lv = d.last;
+      var fixable = !!(lv && lv.pid && lv.turn === (d.turn || 0));
+      var showJudge = fixable && (amHost || amCorrector) && (state.phase === 'revealed' || state.phase === 'read');
       jb.hidden = !showJudge;
       if (showJudge) {
+        var lp = (state.players || []).filter(function (x) { return x.pid === lv.pid; })[0];
         $('#qz-jq').textContent = secret.card ? cardQuestion(secret.card) : (d.text || '—');
-        /* المصحح مش بيشوف الإجابة الصح (الإجابة مش بتتبعت لباقي اللاعبين) · بيحكم من السؤال والإجابة */
-        $('#qz-ja').textContent = amHost
-          ? ('إجابته: «' + (d.answerText || '—') + '» · الصح: '
-            + (secret.card ? cardAnswer(secret.card) : '—')
-            + (d.autoOk ? ' · اللعبة شايفاها صح' : ' · اللعبة شايفاها غلط')
-            + (d.autoJudge ? ' · هيتحكم آلي كمان ' + JUDGE_AUTO_SECS + ' ث لو محدش صحح' : ''))
-          : ('إجابته: «' + (d.answerText || '—') + '» · حكم اللعبة: ' + (d.autoOk ? 'صح' : 'غلط')
-            + (d.autoJudge ? ' · تقدر تصحح أو تسيبه يتحكم لوحده كمان ' + JUDGE_AUTO_SECS + ' ث' : ''));
+        $('#qz-ja').textContent = 'إجابة ' + nameOfState(state, lv.pid) + ': «' + (lv.text || '—') + '» · '
+          + (lv.ok ? 'اللعبة حسبتها صح +١' : 'اللعبة حسبتها غلط −١')
+          + (lv.fixed ? ' (اتصححت ' + lv.fixed + ' مرة)' : '')
+          + ' · السكور دلوقتي: ' + (lp ? (lp.score || 0) : 0);
         $('#qz-open').hidden = true;
-        $('#qz-ok').hidden = false;
-        $('#qz-no').hidden = false;
-        $('#qz-close').hidden = false;
+        $('#qz-close').hidden = true;
+        $('#qz-ok').textContent = 'كانت صح +١';
+        $('#qz-no').textContent = 'كانت غلط −١';
+        $('#qz-ok').hidden = !!lv.ok;        /* الحكم الحالي صح؟ يبقى التصحيح المتاح هو «غلط» */
+        $('#qz-no').hidden = !lv.ok;
       }
     }
 
@@ -3131,9 +3146,7 @@ window.Games.quiz = (function () {
       : locked ? 'خدت غلط في السؤال ده · دق الجرس لو عايز تجرب تاني'
       : (d.cat === 'كلمات معكوسة' ? 'اقرا الكلمة المقلوبة ودوس الجرس' : 'اقرا السؤال ودوس الجرس أول ما تعرف');
     else if (state.phase === 'buzz') st.textContent = buzzName + ' دق الجرس وبيجاوب… ' + Math.ceil((state.remain || 0) / 1000) + ' ث';
-    else if (state.phase === 'judged') st.textContent = d.autoJudge
-      ? (buzzName || 'اللاعب') + ' جاوب: «' + (d.answerText || '—') + '» · حكم اللعبة: ' + (d.autoOk ? 'صح' : 'غلط') + (corrName ? ' · ' + corrName + ' يقدر يصحح' : '')
-      : (buzzName || 'اللاعب') + ' جاوب: «' + (d.answerText || '—') + '» · مستنيين حكم صاحب الغرفة (مفيش وقت)';
+    else if (state.phase === 'judged') st.textContent = (buzzName || 'اللاعب') + ' جاوب: «' + (d.answerText || '—') + '» · بنحسب النتيجة…';
     else if (state.phase === 'revealed') st.textContent = d.result === 'right' ? 'إجابة صح! الإجابة: ' + d.answer : (d.result === 'wrong' ? 'غلط −١ · الإجابة: ' + d.answer : 'الإجابة: ' + d.answer);
 
     /* زرار «السؤال اللي بعده» · صاحب الغرفة بس */
@@ -3238,17 +3251,18 @@ window.Games.quiz = (function () {
 
   function rulesHTML() {
     return '<ol>' +
-      '<li><b>صاحب الغرفة هو الحكم</b> · اللعبة بتقرا السؤال وبتقترح صح ولا غلط، وهو اللي بيأكد.</li>' +
+      '<li><b>اللعبة بتحكم آلي</b> · أول ما حد يبعت إجابته اللعبة بتقارنها بالإجابة الصح وتطلع النتيجة والنقطة فورًا للكل، من غير ما حد يستنى.</li>' +
       '<li>السؤال بيظهر على شاشات الكل <b>كلمة كلمة</b>، من أول كلمة.</li>' +
       '<li>أول ما تعرف الإجابة <b>دوس الجرس</b> · لو دقيت بدري جاوب على الجزء اللي ظهر بس.</li>' +
-      '<li>اللي دق بيكتب إجابته في <b>١٥ ثانية</b>، وبعدها <b>صاحب الغرفة</b> هو اللي بيقول صح ولا غلط (اللعبة بتقترح بس). صح = <b>+1</b> والسؤال يخلص، غلط = <b>−1</b> والسؤال بيكمل والكل يقدر يدق تاني — حتى اللي رد غلط أو الوقت خلص معاه، طول ما السؤال مفتوح.</li>' +
+      '<li>اللي دق بيكتب إجابته في <b>١٥ ثانية</b>. صح = <b>+1</b> والسؤال يخلص، غلط = <b>−1</b> والسؤال بيكمل والكل يقدر يدق تاني — حتى اللي رد غلط أو الوقت خلص معاه، طول ما السؤال مفتوح.</li>' +
+      '<li>غلطت اللعبة؟ صاحب الغرفة عنده تحت السؤال <b>«تصحيح السكور»</b>: «كانت صح» أو «كانت غلط» — السكور بيتظبط على طول (بيتشال الحكم القديم ويتحط الجديد) والتصحيح باين للكل في اللوج · ولو مصححش اللعب بيكمل عادي.</li>' +
       '<li>لو الوقت خلص من غير إجابة = <b>−1</b> · ولو السؤال خلص ومحدش دق، بيتكشف وبعدها السؤال اللي بعده لوحده.</li>' +
       '<li>الإجابة بتتقبل لو هي نفس الكلمة أو جواها (مش لازم تكتب الجملة كاملة) · والأرقام بالمصري والعادي زي بعض.</li>' +
       '<li>في قسم <b>كلمات معكوسة</b> الكلمة مقلوبة، وإنت تكتب الكلمة الأصلية.</li>' +
       '<li>مش عايز تجاوب؟ دوس <b>سكيب</b> في دورك · السؤال بيفضل مفتوح للباقي، وسكيبك باين للكل في اللوج. غيّرت رأيك؟ دوس الجرس والسكيب بيتلغي.</li>' +
       '<li>صاحب الغرفة عنده <b>«عدّي السؤال · نكست»</b> في أي وقت · السؤال يعدي للكل والإجابة بتتحفظ تحت السؤال.</li>' +
       '<li>بعد عدد الأسئلة اللي اتحدد، اللي عنده أعلى مجموع يكسب.</li>' +
-      '<li>في روم <b>٢ لاعبين</b> مفيش حد يحكم على إجابته: اللعبة بتحكم بالمطابقة على طول، واللاعب التاني (اللي مش بيجاوب) عنده ' + JUDGE_AUTO_SECS + ' ثواني يصحح الحكم لو غلط، وبعدهم الحكم بيتثبت لوحده.</li>' +
+      '<li>في روم <b>٢ لاعبين</b> اللعبة بتحكم آلي برضه، واللاعب التاني (اللي مش بيجاوب) يقدر يصحح السكور كمان زي صاحب الغرفة.</li>' +
       '</ol><p class="note">من ٢ لـ ٨ لاعبين · أحسن عدد ٣ · الإجابات مش بتتبعت لباقي اللاعبين · الغرفة بتقفل لو صاحبها خرج</p>';
   }
 
